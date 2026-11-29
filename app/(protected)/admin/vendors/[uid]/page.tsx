@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormProvider, useForm } from "react-hook-form";
 import { Toaster, toast } from "sonner";
 import {
-  Building2, Check, Circle, CircleCheck, Clock3, ExternalLink,
-  Leaf, LoaderCircle, MapPin, Pencil, Save, ShieldCheck, ShoppingBag, Sparkles, User, X,
+  Building2, Check, Circle, CircleCheck, ExternalLink,
+  Leaf, Pencil, Save, ShieldCheck, ShoppingBag, User, X,
   type LucideIcon,
 } from "lucide-react";
 import type { OnboardingFormData } from "../../../vendor/onboarding/schema";
@@ -16,7 +16,8 @@ import RichProfileEditor from "@/app/components/rich-vendor/RichProfileEditor";
 import { getStoredSession } from "@/lib/supabaseAuth";
 import { uploadFileToSupabaseStorage } from "@/lib/storage";
 import { getVendorBadgeMeta, VENDOR_BADGES, type VendorBadgeLike } from "@/lib/vendorBadges";
-import styles from "./vendorProfile.module.css";
+import { ProfileHeader, ProfileLoading, ProfilePanel, ProfileTabs, type ProfileView } from "@/app/components/vendor-profile/ProfileChrome";
+import styles from "@/app/components/vendor-profile/vendorProfile.module.css";
 
 const fields = [
   "companyName", "registrationType", "cinRegistration", "gstNumber", "yearOfIncorporation",
@@ -41,12 +42,6 @@ type Vendor = BasicFields & VendorBadgeLike & {
   awardsImageUrl: string;
 };
 
-const views = [
-  { id: "basic", label: "Basic Profile", description: "Company details and verification", icon: Building2 },
-  { id: "rich", label: "Rich Profile", description: "Enhanced content, media and ads", icon: Sparkles },
-] as const;
-
-type ProfileView = (typeof views)[number]["id"];
 const notificationId = "admin-vendor-profile";
 
 async function vendorRequest<T = { ok: true }>(uid: string, updates?: Partial<Vendor>): Promise<T> {
@@ -77,54 +72,6 @@ function Card({ icon: Icon, title, children }: { icon: LucideIcon; title: string
       <h3><span className={styles.sectionIcon}><Icon size={18} aria-hidden="true" /></span>{title}</h3>
       {children}
     </section>
-  );
-}
-
-function ProfileLoading({ backLink }: { backLink: ReactNode }) {
-  return (
-    <div className={styles.page}>
-      <header className={styles.hero}>
-        <div className={styles.identity}>
-          <span className={styles.logo} aria-hidden="true"><LoaderCircle size={24} className={styles.loadingSpinner} /></span>
-          <div className={styles.company}>
-            <p className={styles.loadingTitle} role="status">Loading vendor profile…</p>
-            <span className={`${styles.skeleton} ${styles.loadingMetadata}`} aria-hidden="true" />
-          </div>
-        </div>
-        {backLink}
-      </header>
-
-      <div className={styles.panel} aria-hidden="true">
-        <div className={styles.tabs}>
-          {views.map(({ id }) => (
-            <div key={id} className={styles.loadingTab}>
-              <span className={`${styles.skeleton} ${styles.tabIcon}`} />
-              <div className={styles.loadingLines}><span className={styles.skeleton} /><span className={styles.skeleton} /></div>
-            </div>
-          ))}
-        </div>
-        <div className={styles.toolbar}>
-          <span className={`${styles.skeleton} ${styles.loadingHeading}`} />
-          <span className={`${styles.skeleton} ${styles.loadingAction}`} />
-        </div>
-        <div className={styles.columns}>
-          {[{ id: "details", fields: 9, layout: styles.details }, { id: "checklist", fields: 4, layout: styles.loadingList }]
-            .map(({ id, fields, layout }) => (
-              <div className={styles.card} key={id}>
-                <div className={styles.loadingCardHeading}>
-                  <span className={`${styles.skeleton} ${styles.sectionIcon}`} />
-                  <span className={`${styles.skeleton} ${styles.loadingHeading}`} />
-                </div>
-                <div className={layout}>
-                  {Array.from({ length: fields }, (_, index) => (
-                    <div key={index} className={styles.loadingLines}><span className={styles.skeleton} /><span className={styles.skeleton} /></div>
-                  ))}
-                </div>
-              </div>
-            ))}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -185,20 +132,6 @@ function VendorDetails({ uid }: { uid: string }) {
     setView(next);
   }
 
-  function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, current: ProfileView) {
-    let next: ProfileView;
-    switch (event.key) {
-      case "ArrowLeft":
-      case "ArrowRight": next = current === "basic" ? "rich" : "basic"; break;
-      case "Home": next = "basic"; break;
-      case "End": next = "rich"; break;
-      default: return;
-    }
-    event.preventDefault();
-    selectView(next);
-    document.getElementById(`vendor-tab-${next}`)?.focus();
-  }
-
   function notifySaved(message: string, companyName = vendor?.companyName) {
     toast.success(message, { toasterId: notificationId, description: companyName });
   }
@@ -251,7 +184,7 @@ function VendorDetails({ uid }: { uid: string }) {
     </Link>
   );
 
-  if (!vendor && !loadFailure) return <ProfileLoading backLink={backLink} />;
+  if (!vendor && !loadFailure) return <ProfileLoading actions={backLink} />;
 
   if (!vendor) return (
     <div className={styles.page}>
@@ -268,59 +201,17 @@ function VendorDetails({ uid }: { uid: string }) {
   );
 
   const badge = getVendorBadgeMeta(vendor);
-  const location = [vendor.city, vendor.state, vendor.country].filter(Boolean).join(", ");
   const address = [vendor.registeredAddress, vendor.city, vendor.state, vendor.pinCode, vendor.country].filter(Boolean).join(", ");
 
   return (
     <div className={styles.page}>
-      <header className={styles.hero}>
-        <div className={styles.identity}>
-          <div className={styles.logo} aria-hidden="true">
-            {vendor.logoUrl
-              // eslint-disable-next-line @next/next/no-img-element -- vendor logos may come from external sites.
-              ? <img src={vendor.logoUrl} alt="" />
-              : <Building2 size={28} />}
-          </div>
-          <div className={styles.company}>
-            <div className={styles.companyTitle}>
-              <h1>{vendor.companyName || "Vendor profile"}</h1>
-              <span className={styles.status} data-approved={vendor.approved}>
-                {vendor.approved ? <CircleCheck size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}
-                {vendor.approved ? "Approved" : "Pending verification"}
-              </span>
-            </div>
-            {(location || vendor.primaryCategory || vendor.updatedAt) && (
-              <div className={styles.metadata}>
-                {location && <span><MapPin size={15} aria-hidden="true" />{location}</span>}
-                {vendor.primaryCategory && <span><ShoppingBag size={15} aria-hidden="true" />{vendor.primaryCategory}</span>}
-                {vendor.updatedAt && (
-                  <span>
-                    <Clock3 size={15} aria-hidden="true" />
-                    <time dateTime={vendor.updatedAt}>Updated {new Date(vendor.updatedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</time>
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-        {backLink}
-      </header>
+      <ProfileHeader vendor={vendor} actions={backLink} />
 
       {updateError && <p className={styles.updateError} role="alert">{updateError}</p>}
 
-      <div className={styles.tabs} role="tablist" aria-label="Vendor profiles">
-        {views.map(({ id, label, description, icon: Icon }) => (
-          <button key={id} type="button" role="tab" id={`vendor-tab-${id}`} aria-controls={`vendor-panel-${id}`}
-            aria-selected={view === id} aria-label={label} aria-describedby={`vendor-description-${id}`}
-            tabIndex={view === id ? 0 : -1} onClick={() => selectView(id)} onKeyDown={event => navigateTabs(event, id)}>
-            <span className={styles.tabIcon}><Icon size={20} aria-hidden="true" /></span>
-            <span><strong>{label}</strong><small id={`vendor-description-${id}`}>{description}</small></span>
-          </button>
-        ))}
-      </div>
+      <ProfileTabs selected={view} onSelect={selectView} />
 
-      <section role="tabpanel" id="vendor-panel-basic" aria-labelledby="vendor-tab-basic" tabIndex={0}
-        className={styles.panel} hidden={view !== "basic"}>
+      <ProfilePanel view="basic" selected={view}>
         <FormProvider {...methods}>
           <form className={styles.panel} onSubmit={handleSubmit(saveBasicProfile)}>
             <div className={styles.toolbar}>
@@ -492,10 +383,9 @@ function VendorDetails({ uid }: { uid: string }) {
             </div>
           </form>
         </FormProvider>
-      </section>
+      </ProfilePanel>
 
-      <section role="tabpanel" id="vendor-panel-rich" aria-labelledby="vendor-tab-rich" tabIndex={0}
-        className={styles.panel} hidden={view !== "rich"}>
+      <ProfilePanel view="rich" selected={view}>
         {richOpened && (
           <RichProfileEditor
             adminVendorId={vendor.id}
@@ -503,7 +393,7 @@ function VendorDetails({ uid }: { uid: string }) {
             onSaveSuccess={() => notifySaved("Rich Profile saved")}
           />
         )}
-      </section>
+      </ProfilePanel>
     </div>
   );
 }
