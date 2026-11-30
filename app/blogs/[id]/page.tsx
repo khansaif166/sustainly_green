@@ -165,6 +165,19 @@ function blogStructuredData(
   };
 }
 
+/**
+ * Puts every table in its own horizontally scrollable box. A table can't
+ * shrink below its longest words, so on narrow phones (360px) a 3–4 column
+ * table pushed the whole page sideways. Wrapped, only the table scrolls.
+ * Rendering-only: the stored HTML, headings and FAQ extraction are unchanged.
+ * The box is focusable so keyboard users can scroll it too.
+ */
+function wrapTables(content: string) {
+  return content
+    .replace(/<table(\s|>)/gi, '<div class="blog-table-scroll" role="region" aria-label="Table" tabindex="0"><table$1')
+    .replace(/<\/table>/gi, "</table></div>");
+}
+
 /** Section headings, for the contents rail. Ids are authored in the stored HTML. */
 function extractHeadings(content: string): Heading[] {
   return [...content.matchAll(/<h2[^>]*\sid="([^"]+)"[^>]*>([\s\S]*?)<\/h2>/gi)].map(
@@ -312,7 +325,7 @@ export default async function BlogDetail({ params }: BlogPageProps) {
                   prose-img:rounded-xl
                   prose-table:text-base
                   prose-figcaption:text-sm prose-figcaption:text-gray-500"
-                dangerouslySetInnerHTML={{ __html: blog.content }}
+                dangerouslySetInnerHTML={{ __html: wrapTables(blog.content) }}
               />
 
               <div className="mt-12 border-t border-gray-100 pt-6">
