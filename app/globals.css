@@ -1378,3 +1378,23 @@ footer { background: #050A06; padding: 60px 0 0; }
 .ss-clear:hover {
   transform: rotate(90deg) scale(1.1);
 }
+
+/* ================= BLOG TABLES ================= */
+/* app/blogs/[id]/page.tsx wraps each article table in this box, so a table
+   wider than a narrow phone scrolls on its own instead of pushing the page
+   sideways. The box carries the spacing the table used to have. */
+.blog-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 2em 0;
+  -webkit-overflow-scrolling: touch;
+}
+.blog-table-scroll > table {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.blog-table-scroll:focus-visible {
+  outline: 2px solid #16a34a;
+  outline-offset: 4px;
+  border-radius: 4px;
+}
