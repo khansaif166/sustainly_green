@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormProvider, useForm } from "react-hook-form";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
 import {
   Building2, Check, Circle, CircleCheck, ExternalLink,
   Leaf, Pencil, Save, ShieldCheck, ShoppingBag, User, X,
@@ -16,7 +16,7 @@ import RichProfileEditor from "@/app/components/rich-vendor/RichProfileEditor";
 import { getStoredSession } from "@/lib/supabaseAuth";
 import { uploadFileToSupabaseStorage } from "@/lib/storage";
 import { getVendorBadgeMeta, VENDOR_BADGES, type VendorBadgeLike } from "@/lib/vendorBadges";
-import { ProfileHeader, ProfileLoading, ProfilePanel, ProfileTabs, type ProfileView } from "@/app/components/vendor-profile/ProfileChrome";
+import { ProfileHeader, ProfileLoading, ProfilePanel, ProfileTabs, ProfileToaster, type ProfileView } from "@/app/components/vendor-profile/ProfileChrome";
 import styles from "@/app/components/vendor-profile/vendorProfile.module.css";
 
 const fields = [
@@ -79,27 +79,7 @@ export default function AdminVendorDetailsPage() {
   const { uid } = useParams<{ uid: string }>();
   return (
     <>
-      <Toaster
-        id={notificationId}
-        position="top-right"
-        className={styles.toastStack}
-        offset={{ top: "var(--vendor-toast-top, 24px)", right: 24 }}
-        mobileOffset={{ top: 64, left: 12, right: 12 }}
-        duration={4500}
-        closeButton
-        icons={{ success: <Check size={20} aria-hidden="true" /> }}
-        toastOptions={{
-          unstyled: true,
-          closeButtonAriaLabel: "Dismiss notification",
-          classNames: {
-            toast: styles.toast,
-            icon: styles.toastIcon,
-            title: styles.toastTitle,
-            description: styles.toastDescription,
-            closeButton: styles.toastClose,
-          },
-        }}
-      />
+      <ProfileToaster id={notificationId} />
       <VendorDetails key={uid} uid={uid} />
     </>
   );

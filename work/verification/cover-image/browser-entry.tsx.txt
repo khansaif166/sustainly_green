@@ -24,6 +24,13 @@ window.start = async (options = {}) => {
     ads: options.banner ? [{ id: 'banner', kind: 'banner', vendorEnabled: true, adminEnabled: !options.blocked, deleted: false, title: 'Banner', sortOrder: 1 }] : [],
     href: '/find-vendors/test-company'
   };
+  if (options.prefill) {
+    window.profile.draftContent = {
+      ...window.profile.content,
+      fields: { brandName: 'Example Packaging', about: 'We make reusable packaging.' },
+      basicPrefillReviewed: true,
+    };
+  }
   root.render(<RichProfileEditor key={++serial} adminVendorId={options.admin === false ? undefined : "10000000-0000-4000-8000-000000000001"} />);
   await window.pause(); await window.pause();
   window.click('Media'); await window.pause(); window.click('Photos and logos');
@@ -48,6 +55,7 @@ window.fetch = async (url, init = {}) => {
     } else if (data.action === 'content') {
       window.profile.content = data.content;
       window.profile.revision += 1;
+      if (data.content.basicPrefillReviewed) delete window.profile.draftContent;
     }
     return Response.json({id});
   }

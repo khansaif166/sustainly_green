@@ -54,7 +54,7 @@ const writeArtifacts = !process.argv.includes("--no-artifacts");
     const check = async (name, code) => { try { await evaluate(`(async()=>{${code};return true})()`); results.push({name,status:"PASS"}); } catch (error) { results.push({name,status:"FAIL",message:error.message}); } };
     await check("Empty cover shows format, size, crop and publication guidance", `await start(); assert(card().textContent.includes('No cover image'),'No empty state'); assert(card().textContent.includes('1600 × 400'),'No dimensions'); assert(!card().querySelector('button[type=submit]'),'Empty upload offered'); assert(card().textContent.includes('Up to 5 MB'),'Missing upload limit');`);
     for (const type of ["image/png", "image/jpeg", "image/webp"]) {
-      await check(`${type}: selected image decodes, previews and submits`, `await start(); await selectFile(await goodFile('${type}')); assert(card().querySelector('img').naturalWidth===1600,'No decoded preview'); assert(card().textContent.includes('1600 × 400 px'),'Missing dimensions'); await submitCover(); assert(calls.find(c=>c.action==='add_media')?.file.type==='${type}','Wrong upload'); assert(card().textContent.includes('Current cover'),'Saved state missing'); assert(!card().querySelector('figure'),'Selection not cleared');`);
+      await check(`${type}: selected image decodes, previews and submits`, `await start(); await selectFile(await goodFile('${type}')); await waitFor(()=>card().querySelector('figure img')?.naturalWidth===1600,'No decoded preview'); assert(card().textContent.includes('1600 × 400 px'),'Missing dimensions'); await submitCover(); assert(calls.find(c=>c.action==='add_media')?.file.type==='${type}','Wrong upload'); assert(card().textContent.includes('Current cover'),'Saved state missing'); assert(!card().querySelector('figure'),'Selection not cleared');`);
     }
     for (const [name, expression] of [
       ["unsupported SVG", "new File(['<svg/>'],'cover.svg',{type:'image/svg+xml'})"],
@@ -76,7 +76,7 @@ const writeArtifacts = !process.argv.includes("--no-artifacts");
     await check("Vendor tabs expose ad status and retain admin-only controls in admin", `await start({admin:false,banner:true,blocked:true}); click('Ads'); await pause(); let body=document.body.textContent; assert(body.includes('Blocked by admin'),'Moderation status missing'); assert(body.includes('Edit ad')&&!body.includes('Lift admin block')&&!body.includes('Publish Basic Profile'),'Vendor controls incorrect'); await start({banner:true,blocked:true}); click('Ads'); await pause(); body=document.body.textContent; assert(body.includes('Lift admin block')&&body.includes('Publish Basic Profile'),'Admin controls missing');`);
     await check("Inactive vendors see the activation message above the editor and can read profile details", `
       for (const approved of [true,false]) {
-        await start({admin:false,active:false,approved,editable:false});
+        await start({admin:false,active:false,approved,editable:false,prefill:true});
         const note=document.querySelector('[role="note"]');
         const tabs=document.querySelector('[aria-label="Rich Profile sections"]');
         assert(note?.querySelector('strong')?.textContent.includes('Contact an admin'),'Highlighted activation guidance missing');
@@ -84,6 +84,8 @@ const writeArtifacts = !process.argv.includes("--no-artifacts");
         assert(note.textContent.includes('requires vendor approval')===!approved,'Activation guidance misstates approval');
         click('Details');
         await pause();
+        const brandName=field('company','Display / brand name');
+        assert(brandName.value==='Example Packaging'&&brandName.matches(':disabled'),'Read-only prefill did not render');
         const news=click('News and updates');
         await pause();
         assert(news.getAttribute('aria-pressed')==='true','Read-only section navigation is disabled');
@@ -94,6 +96,18 @@ const writeArtifacts = !process.argv.includes("--no-artifacts");
         await start(options);
         assert(!document.querySelector('[role="note"]'),'Activation guidance is visible to an active vendor or admin');
       }
+    `);
+    await check("Vendors can review and save the fields prefilled from their Basic Profile", `
+      await start({admin:false,prefill:true});
+      click('Details');
+      await pause();
+      assert(field('company','Display / brand name').value==='Example Packaging','Name did not populate');
+      assert(field('company','About the company').value==='We make reusable packaging.','Description did not populate');
+      assert(document.body.innerText.includes('Filled from existing vendor data.'),'Prefill notice missing');
+      assert(!calls.some(call=>call.action==='content'),'Draft automatically saved');
+      click('Save profile details');
+      await waitFor(()=>profile.content.basicPrefillReviewed,'Reviewed draft was not saved');
+      await waitFor(()=>!document.body.innerText.includes('Filled from existing vendor data.'),'Notice remained after saving');
     `);
     for (const first of ["details", "credentials"]) {
       await check(`Saving ${first} preserves the other draft`, `await prepareProfileDrafts();

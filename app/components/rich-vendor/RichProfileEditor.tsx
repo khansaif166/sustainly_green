@@ -1026,7 +1026,10 @@ function AdForm({ kind, ad, busy, save, onSaved, admin }: {
               aria-describedby={showFileHelp ? fileHelpId : undefined}
               onChange={kind === "banner" ? event => checkImageUploadSize(event.currentTarget) : undefined} />
           </label>
-          {showFileHelp && <span className={styles.adFileHelp} id={fileHelpId}>JPG, PNG or WebP · Up to {ASSET_LIMIT_MB.image} MB</span>}
+          {showFileHelp && <span className={styles.adFileHelp} id={fileHelpId}>
+            <strong>1600 × 400 px recommended</strong> (4:1)<br />
+            JPG, PNG or WebP · Up to {ASSET_LIMIT_MB.image} MB
+          </span>}
         </div>
         {kind === "video" ? <label>{ad ? "Replace with a video URL" : "Or a YouTube, Vimeo, MP4 or WebM URL"}<input type="url" name="sourceUrl" /></label>
           : <input type="hidden" name="sourceUrl" value="" />}
@@ -1538,8 +1541,12 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
           setReload(count => count + 1);
         }}>Reload editor</button>}
       </div>}
-      {admin && activeSection === "details" && profile.draftContent && (
-        <p className={styles.prefillNotice}>Filled from existing vendor data. Review and save the profile details to apply.</p>
+      {activeSection === "details" && profile.draftContent && (
+        <p className={styles.prefillNotice}>
+          Filled from existing vendor data. {profile.editable
+            ? "Review and save the profile details to apply."
+            : "You can save these details once editing is enabled."}
+        </p>
       )}
       <div className={styles.editorTabs} role="tablist" aria-label="Rich Profile sections">
         {editorSections.map(({ id, tab, icon: Icon }, index) => (

@@ -1,7 +1,8 @@
 "use client";
 
 import type { KeyboardEvent, ReactNode } from "react";
-import { Building2, CircleCheck, Clock3, LoaderCircle, MapPin, ShoppingBag, Sparkles } from "lucide-react";
+import { Building2, Check, CircleCheck, Clock3, LoaderCircle, MapPin, ShoppingBag, Sparkles } from "lucide-react";
+import { Toaster } from "sonner";
 import styles from "./vendorProfile.module.css";
 
 const views = [
@@ -20,6 +21,32 @@ type Company = {
   country?: string;
   updatedAt?: string;
 };
+
+export function ProfileToaster({ id }: { id: string }) {
+  return (
+    <Toaster
+      id={id}
+      position="top-right"
+      className={styles.toastStack}
+      offset={{ top: "var(--vendor-toast-top, 24px)", right: 24 }}
+      mobileOffset={{ top: 64, left: 12, right: 12 }}
+      duration={4500}
+      closeButton
+      icons={{ success: <Check size={20} aria-hidden="true" /> }}
+      toastOptions={{
+        unstyled: true,
+        closeButtonAriaLabel: "Dismiss notification",
+        classNames: {
+          toast: styles.toast,
+          icon: styles.toastIcon,
+          title: styles.toastTitle,
+          description: styles.toastDescription,
+          closeButton: styles.toastClose,
+        },
+      }}
+    />
+  );
+}
 
 export function ProfileHeader({ vendor, actions }: { vendor: Company; actions?: ReactNode }) {
   const location = [vendor.city, vendor.state, vendor.country].filter(Boolean).join(", ");

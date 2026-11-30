@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useId, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { toast } from "sonner";
 import {
   ChevronUp, ChevronDown, User, AlertTriangle, Upload,
   BarChart3, Leaf, ShoppingBag, CheckCircle2, Save, Edit3, X, Building2, type LucideIcon,
@@ -10,12 +11,13 @@ import {
 import { getValidSession } from "@/lib/supabaseAuth";
 import { uploadFileToSupabaseStorage } from "@/lib/storage";
 import RichProfileEditor from "@/app/components/rich-vendor/RichProfileEditor";
-import { ProfileHeader, ProfileLoading, ProfilePanel, ProfileTabs, type ProfileView } from "@/app/components/vendor-profile/ProfileChrome";
+import { ProfileHeader, ProfileLoading, ProfilePanel, ProfileTabs, ProfileToaster, type ProfileView } from "@/app/components/vendor-profile/ProfileChrome";
 import styles from "@/app/components/vendor-profile/vendorProfile.module.css";
 import type { OnboardingFormData } from "../onboarding/schema";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const notificationId = "vendor-profile";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 function clean<T extends object>(obj: T): Partial<T> {
@@ -239,9 +241,12 @@ type Subcategory = Category & { category_id: string };
 
 export default function VendorProfilePage() {
   return (
-    <Suspense fallback={<ProfileLoading />}>
-      <VendorProfileWorkspace />
-    </Suspense>
+    <>
+      <ProfileToaster id={notificationId} />
+      <Suspense fallback={<ProfileLoading />}>
+        <VendorProfileWorkspace />
+      </Suspense>
+    </>
   );
 }
 
@@ -378,11 +383,13 @@ function VendorProfileWorkspace() {
         throw new Error(payload?.error?.message || "Save failed. Please try again.");
       }
 
-      setData(payload.vendor || { ...draft, logoUrl });
+      const savedVendor: Vendor = payload.vendor ?? { ...draft, logoUrl };
+      setData(savedVendor);
       setProfileComplete(true);
       setDraft(null);
       setLogo(null);
       setEditing(false);
+      toast.success("Basic Profile saved", { toasterId: notificationId, description: savedVendor.companyName });
     } catch (err) {
       console.error(err);
       setError(err instanceof Error ? err.message : "Save failed. Please try again.");
@@ -620,7 +627,9 @@ function VendorProfileWorkspace() {
 
       </ProfilePanel>
       <ProfilePanel view="rich" selected={view}>
-        {richOpened && <RichProfileEditor />}
+        {richOpened && <RichProfileEditor onSaveSuccess={() => {
+          toast.success("Rich Profile saved", { toasterId: notificationId, description: data.companyName });
+        }} />}
       </ProfilePanel>
     </div>
   );
