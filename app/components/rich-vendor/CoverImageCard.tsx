@@ -98,7 +98,7 @@ export default function CoverImageCard({ item, editable, busy, save, preview }: 
         <span className={editor.assetIcon}><ImageIcon size={21} aria-hidden="true" /></span>
         <p>No cover image yet</p>
       </div>}
-      {editable && <form hidden={!file} aria-label={item ? "Replace cover image" : "Upload cover image"} aria-busy={locked} onSubmit={async event => {
+      {editable && <form hidden={!file} aria-label={item ? "Replace cover image" : "Upload cover image"} aria-busy={phase !== null} onSubmit={async event => {
         event.preventDefault();
         if (!file || !title.trim() || !editable || busy || operation.current) return;
         operation.current = true; setPhase("saving"); setError("");

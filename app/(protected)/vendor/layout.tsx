@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Package, User, Menu, MessageSquareText,
-  X, BarChart3, LogOut, Home, LayoutTemplate,
+  X, BarChart3, LogOut, Home,
 } from "lucide-react";
 import { fetchCurrentProfile, getCurrentUser, signOutSupabase } from "@/lib/supabaseAuth";
 import SessionTimeoutNotice from "@/app/components/SessionTimeoutNotice";
@@ -22,7 +22,6 @@ const NAV = [
   { name: "Products",   href: "/vendor/products",    icon: Package },
   { name: "Reports",    href: "/vendor/reports",     icon: BarChart3 },
   { name: "Profile",    href: "/vendor/profile",     icon: User },
-  { name: "Rich Profile", href: "/vendor/rich-profile", icon: LayoutTemplate },
 ];
 
 export default function VendorLayout({ children }: { children: React.ReactNode }) {
@@ -144,7 +143,7 @@ export default function VendorLayout({ children }: { children: React.ReactNode }
             const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
             return (
               <Link key={href} href={href} onClick={() => setOpen(false)}
-                className={`vl-nav-item${active ? " active" : ""}`}>
+                className={`vl-nav-item${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
                 <Icon size={17} />
                 {name}
               </Link>
