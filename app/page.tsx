@@ -7,7 +7,6 @@ import {
   fetchPublishedBlogs,
 } from "@/lib/supabasePublic";
 import { getSiteUrl, SITE_NAME, SITE_DESCRIPTION } from "@/lib/site";
-import { formatMoq } from "@/lib/productMoq";
 import HomeClient, {
   type BlogCard,
   type CategoryItem,
@@ -41,9 +40,6 @@ export const metadata: Metadata = {
   },
 };
 
-// Same static fallback data as the original client-side defaults — used
-// here as the fallback when the corresponding server fetch returns empty,
-// preserving the exact same "fallback when array is empty" behavior.
 const sidebarCategories: CategoryItem[] = [
   { id: "renewable-energy", name: "Renewable Energy", icon: "sun" },
   { id: "energy-efficiency", name: "Energy Efficiency", icon: "zap" },
@@ -155,8 +151,13 @@ function categoryIcon(category: { id: string; name: string }, index: number) {
   return sidebarCategories[index % sidebarCategories.length]?.icon || "sun";
 }
 
-// Load homepage data on the server, retaining fallback content on empty/error.
-// The search dropdown needs every active category; visual previews stay limited.
+function formatMoq(moq?: number | string | null, moqUnit?: string | null) {
+  if (moq === undefined || moq === null || moq === "" || Number(moq) <= 0) {
+    return undefined;
+  }
+  return moqUnit ? `${moq} ${moqUnit}` : `${moq} Units`;
+}
+
 const getHomepageData = cache(async () => {
   let initialCategories: CategoryItem[] = sidebarCategories;
   try {
@@ -168,6 +169,7 @@ const getHomepageData = cache(async () => {
         slug: item.slug,
         name: item.name,
         icon: categoryIcon(item, index),
+        imageUrl: item.imageUrl,
       }));
     }
   } catch {}
@@ -182,7 +184,7 @@ const getHomepageData = cache(async () => {
 
     if (products.length > 0) {
       const cards = products.map((product, index) => {
-        const minimumOrder = formatMoq(product.moq, product.moqUnit);
+        const minimumOrder = formatMoq(product.moq, (product as any).moqUnit);
         return {
           id: product.id,
           title: product.title || `Product ${index + 1}`,
@@ -209,7 +211,6 @@ const getHomepageData = cache(async () => {
 
   let initialFeaturedSuppliers: SupplierCard[] = staticSuppliers;
   try {
-    // Fetches 1,000 vendors so we have plenty to filter from!
     const vendors = await fetchApprovedVendors(1000);
 
     if (vendors.length > 0) {
@@ -230,13 +231,12 @@ const getHomepageData = cache(async () => {
           listingBadgeType: vendor.listingBadgeType,
           publicContact: vendor.publicContact,
           claim_status: (vendor as any).claim_status || (vendor.isUnclaimed ? "UNCLAIMED" : "CLAIMED"),
-          logoUrl: vendor.logoUrl, // <-- ADD THIS LINE
+          logoUrl: vendor.logoUrl,
         };
       });
     }
   } catch {}
 
-  // Links from the homepage to individual posts help them get crawled.
   let initialLatestBlogs: BlogCard[] = [];
   try {
     const blogs = await fetchPublishedBlogs({ limit: 3 });
