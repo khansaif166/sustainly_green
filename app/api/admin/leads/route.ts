@@ -5,17 +5,24 @@ import {
   toAuthError,
   toConfigError,
 } from "@/lib/supabaseServer";
+import { adminRfqStatus } from "@/lib/rfqLabels";
 
 
 type RfqRow = {
   id: string;
   requirement_title: string;
+  requirement_type: string | null;
+  category: string | null;
+  estimated_quantity: string | null;
+  delivery_country: string | null;
+  required_timeline: string | null;
+  additional_details: string | null;
+  buyer_id: string | null;
   buyer_name: string;
   buyer_email: string;
   buyer_phone: string | null;
-  estimated_quantity: string | null;
-  delivery_country: string | null;
   vendor_id: string | null;
+  product_id: string | null;
   status: string;
   created_at: string;
 };
@@ -23,15 +30,23 @@ type RfqRow = {
 function mapLead(row: RfqRow) {
   return {
     id: row.id,
-    type: "DIRECT",
+    // DIRECT = sent to a specific vendor (from a product or vendor page).
+    // GLOBAL = a general requirement with no vendor attached yet.
+    type: row.vendor_id ? "DIRECT" : "GLOBAL",
     name: row.buyer_name,
     email: row.buyer_email,
     phone: row.buyer_phone || "",
     title: row.requirement_title,
+    requirementType: row.requirement_type || "",
+    category: row.category || "",
     quantity: row.estimated_quantity || "",
     country: row.delivery_country || "",
+    timeline: row.required_timeline || "",
+    details: row.additional_details || "",
+    buyerId: row.buyer_id || "",
     vendorId: row.vendor_id || "",
-    status: row.status,
+    productId: row.product_id || "",
+    status: adminRfqStatus(row.status),
     createdAt: new Date(row.created_at).toLocaleDateString(),
     rawDate: row.created_at,
   };
@@ -47,7 +62,7 @@ export async function GET(request: Request) {
 
     const params = new URLSearchParams({
       select:
-        "id,requirement_title,buyer_name,buyer_email,buyer_phone,estimated_quantity,delivery_country,vendor_id,status,created_at",
+        "id,requirement_title,requirement_type,category,estimated_quantity,delivery_country,required_timeline,additional_details,buyer_id,buyer_name,buyer_email,buyer_phone,vendor_id,product_id,status,created_at",
       order: "created_at.desc",
       limit: String(limit),
       offset: String(offset),
