@@ -4,7 +4,8 @@ import { getEditorActor, loadCatalogOptions, loadRichEditor, richApiError, write
 export async function GET(request: Request) {
   try {
     const editor = await getEditorActor(request);
-    const [profile, catalog] = await Promise.all([loadRichEditor(editor), loadCatalogOptions()]);
+    const catalogRequest = loadCatalogOptions();
+    const [profile, catalog] = await Promise.all([loadRichEditor(editor, catalogRequest), catalogRequest]);
     return apiOk({ profile, catalog });
   } catch (error) {
     return richApiError(error);

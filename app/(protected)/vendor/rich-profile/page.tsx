@@ -1,5 +1,5 @@
-import RichProfileEditor from "@/app/components/rich-vendor/RichProfileEditor";
+import { redirect } from "next/navigation";
 
 export default function VendorRichProfilePage() {
-  return <RichProfileEditor />;
+  redirect("/vendor/profile?tab=rich");
 }

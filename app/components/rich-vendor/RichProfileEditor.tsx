@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { ArrowLeftRight, ArrowUpRight, Award, Building2, ChevronDown, CircleAlert, CircleCheck, Clapperboard, ClipboardList, ContactRound, FileText, Film, FolderOpen, Handshake, Image as ImageIcon, Images, Leaf, Link2, LoaderCircle, Megaphone, Newspaper, Package, Plus, ShieldCheck, Sparkles, Upload, UserRound, Users, Video, X, type LucideIcon } from "lucide-react";
@@ -23,7 +23,8 @@ import CoverImageCard from "./CoverImageCard";
 import mediaStyles from "./coverImage.module.css";
 
 type ApiData = { profile: EditorData; catalog: CatalogOptions };
-type Save = (data: Record<string, unknown> | FormData, applySavedContent?: (content: RichContent) => void) => Promise<boolean>;
+type ApplySavedContent = (content: RichContent) => boolean;
+type Save = (data: Record<string, unknown> | FormData, applySavedContent?: ApplySavedContent) => Promise<boolean>;
 type UploadNewsImage = (file: File, title: string) => Promise<string>;
 type FieldValue = NonNullable<RichContent["fields"][RichFieldKey]>;
 type ProfileField = (typeof RICH_FIELDS)[number]["fields"][number];
@@ -50,36 +51,29 @@ const companyPlaceholders: Partial<Record<RichFieldKey, string>> = {
   udyam: "UDYAM-XX-00-0000000",
 };
 
-function CompanyProfileFields({ renderField, hours, admin }: {
+function CompanyProfileFields({ renderField, hours }: {
   renderField: (field: ProfileField) => ReactNode;
   hours: ReactNode;
-  admin: boolean;
 }) {
   const id = useId();
   const fields = (keys: readonly RichFieldKey[]) => keys.map(key => {
     const field = RICH_FIELDS[0].fields.find(item => item.key === key);
     return field ? <div key={key} className={key === "industry" || key === "about" ? styles.companyWide : styles.companyField}>{renderField(field)}</div> : null;
   });
-  return <div className={admin ? `${styles.companyForm} ${styles.companyProfile}` : styles.companyForm}>
-    <div className={admin ? styles.companyProfileHeader : undefined}>
-      {admin && <span className={styles.adminProfileIcon}><Building2 size={21} aria-hidden="true" /></span>}
+  return <div className={`${styles.companyForm} ${styles.companyProfile}`}>
+    <div className={styles.companyProfileHeader}>
+      <span className={styles.profileIcon}><Building2 size={21} aria-hidden="true" /></span>
       <div className={styles.companyIntro}>
         <h3>Company profile</h3>
-        <p>{admin
-          ? "Manage the business details buyers see on your Rich Profile."
-          : "Help buyers understand your business and how to reach you. Add the details you want to share."}</p>
+        <p>Manage the business details buyers see on your Rich Profile.</p>
       </div>
     </div>
     <section className={styles.companySection} aria-labelledby={`${id}-identity`}>
-      <div className={styles.companySectionHeader}><div><h4 id={`${id}-identity`}>Business identity</h4>
-        {!admin && <p>Introduce your brand and what you do.</p>}
-      </div></div>
-      {admin ? (
-        <div className={styles.companyIdentityFields}>
-          <div className={styles.companyIdentityFacts}>{fields(["brandName", "tagline", "industry"])}</div>
-          {fields(["about"])}
-        </div>
-      ) : <div className={styles.companyGrid}>{fields(["brandName", "tagline", "industry", "about"])}</div>}
+      <div className={styles.companySectionHeader}><div><h4 id={`${id}-identity`}>Business identity</h4></div></div>
+      <div className={styles.companyIdentityFields}>
+        <div className={styles.companyIdentityFacts}>{fields(["brandName", "tagline", "industry"])}</div>
+        {fields(["about"])}
+      </div>
     </section>
     <section className={styles.companySection} aria-labelledby={`${id}-online`}>
       <div className={styles.companySectionHeader}><div><h4 id={`${id}-online`}>Website & location</h4><p>Use complete links starting with https:// so buyers can find you.</p></div></div>
@@ -94,9 +88,9 @@ function CompanyProfileFields({ renderField, hours, admin }: {
 }
 
 const editorSections = [
-  { id: "details", title: "Profile details", tab: "Details", icon: ClipboardList },
-  { id: "media", title: "Photos, videos and documents", tab: "Media", icon: FolderOpen },
-  { id: "ads", title: "Advertising", tab: "Ads", icon: Megaphone },
+  { id: "details", tab: "Details", icon: ClipboardList },
+  { id: "media", tab: "Media", icon: FolderOpen },
+  { id: "ads", tab: "Ads", icon: Megaphone },
 ] as const;
 
 type EditorSection = (typeof editorSections)[number]["id"];
@@ -326,26 +320,25 @@ type ContentFieldsProps = {
   catalog: CatalogOptions;
 };
 
-function RichContentForm({ children, admin, editable, busy, dirty, submit, saveLabel = "Save profile details", readOnlyPreview = false }: {
-  children: ReactNode; admin: boolean; editable: boolean; busy: boolean; dirty: boolean;
+function RichContentForm({ children, editable, busy, locked, dirty, submit, saveLabel = "Save profile details" }: {
+  children: ReactNode; editable: boolean; busy: boolean; locked: boolean; dirty: boolean;
   submit: (event: FormEvent<HTMLFormElement>) => void;
-  saveLabel?: string; readOnlyPreview?: boolean;
+  saveLabel?: string;
 }) {
-  const saveButton = editable && <button className={styles.primary} type="submit" disabled={admin && !dirty}>{saveLabel}</button>;
   return (
     <form data-rich-content-form noValidate onSubmit={submit}>
-      <fieldset className={styles.stack} disabled={busy || (!editable && !readOnlyPreview)}>
+      <fieldset className={styles.stack} disabled={busy || locked}>
         {children}
-        {admin && saveButton ? (
-          <div className={styles.adminSaveBar}>
-            <span className={styles.adminSaveStatus} role="status" data-dirty={dirty && !busy}>
+        {editable && (
+          <div className={styles.saveBar}>
+            <span className={styles.saveStatus} role="status" data-dirty={dirty && !busy}>
               {busy ? <LoaderCircle size={16} className={styles.loadingSpinner} aria-hidden="true" />
                 : dirty ? <span className={styles.unsavedDot} aria-hidden="true" /> : <CircleCheck size={16} aria-hidden="true" />}
               {busy ? "Saving…" : dirty ? "Unsaved changes" : "All changes saved"}
             </span>
-            {saveButton}
+            <button className={styles.primary} type="submit" disabled={!dirty}>{saveLabel}</button>
           </div>
-        ) : saveButton}
+        )}
       </fieldset>
     </form>
   );
@@ -619,7 +612,7 @@ function CredentialRecords({ content, setContent, profile, catalog, attachments,
   return (
     <section className={styles.credentialWorkspace} aria-labelledby={titleId}>
       <div className={`${styles.companyProfileHeader} ${styles.credentialOverview}`}>
-        <span className={styles.adminProfileIcon}><ShieldCheck size={21} aria-hidden="true" /></span>
+        <span className={styles.profileIcon}><ShieldCheck size={21} aria-hidden="true" /></span>
         <div className={styles.companyIntro}>
           <h3 id={titleId}>Credentials</h3>
           <p>Manage the credentials buyers see on your Rich Profile.</p>
@@ -642,8 +635,9 @@ function CredentialRecords({ content, setContent, profile, catalog, attachments,
   );
 }
 
-function ProfileDetailFields({ content, setContent, catalog, admin, activeSection, onSelect, uploadNewsImage }: Omit<ContentFieldsProps, "profile"> & {
+function ProfileDetailFields({ content, setContent, catalog, admin, editable, activeSection, onSelect, uploadNewsImage }: Omit<ContentFieldsProps, "profile"> & {
   admin: boolean;
+  editable: boolean;
   activeSection: DetailSection;
   onSelect: (section: DetailSection) => void;
   uploadNewsImage: UploadNewsImage;
@@ -687,30 +681,24 @@ function ProfileDetailFields({ content, setContent, catalog, admin, activeSectio
   };
 
   const socialLinks = <SocialLinksEditor items={content.socialLinks} onChange={socialLinks => setContent({ ...content, socialLinks })} />;
-  const groups = RICH_FIELDS.filter(group => group.title !== "Procurement preferences").map((group, index) => {
+  const groups = RICH_FIELDS.filter(group => group.title !== "Procurement preferences").map(group => {
     const company = group.title === "Company profile";
     const people = group.title === "People and contact";
     const products = group.title === "Products and production";
     const sustainability = group.title === "Sustainability and commercial preferences";
-    const fields = company ? <CompanyProfileFields renderField={renderField} admin={admin}
+    const fields = company ? <CompanyProfileFields renderField={renderField}
       hours={<BusinessHoursField value={String(content.fields.hours ?? "")} onChange={value => update("hours", value)} />} />
       : people ? <PeopleContactFields fields={content.fields} onChange={update} />
         : products ? <ProductsSourcingFields fields={content.fields} categories={content.categories} catalog={catalog} onChange={update}
           onCategoriesChange={categories => setContent({ ...content, categories })} />
           : <SustainabilityFields fields={content.fields} onChange={update} claimStatus={content.claimStatus}
             onClaimStatusChange={admin ? claimStatus => setContent({ ...content, claimStatus }) : undefined} />;
-    const node = admin ? (
-      <section key={group.title} className={company || products || sustainability ? undefined : styles.detailGroup}>{fields}</section>
-    ) : (
-      <details key={group.title} className={styles.group} open={index === 0 ? true : undefined}>
-        <summary>{products ? "Products and sourcing" : sustainability ? "Sustainability" : group.title}</summary>{fields}
-      </details>
-    );
+    const node = <section key={group.title} className={company || products || sustainability ? undefined : styles.detailGroup}>{fields}</section>;
 
     return { section: detailSectionByGroup[group.title], node };
   });
 
-  const news = <NewsEditor active={!admin || activeSection === "news"} updates={content.news} onChange={news => setContent({ ...content, news })}
+  const news = <NewsEditor active={activeSection === "news"} updates={content.news} onChange={news => setContent({ ...content, news })}
     onImageUpload={async (updateId, file) => {
       const title = content.news.find(item => item.id === updateId)?.headline || file.name;
       const imageId = await uploadNewsImage(file, title);
@@ -726,11 +714,11 @@ function ProfileDetailFields({ content, setContent, catalog, admin, activeSectio
     sustainability: groupsIn("sustainability"),
   };
 
-  return admin ? (
+  return (
     <SectionLayout label="Profile detail sections" sections={detailSections} active={activeSection} onSelect={onSelect}>
-      {({ id }) => sections[id]}
+      {({ id }) => editable ? sections[id] : <fieldset className={styles.stack} disabled>{sections[id]}</fieldset>}
     </SectionLayout>
-  ) : <>{groups.map(group => group.node)}{socialLinks}{news}</>;
+  );
 }
 
 function TagField({ label, selected, onChange }: { label: string; selected: string[]; onChange: (value: string[]) => void }) {
@@ -764,6 +752,7 @@ function Preview({ item, type, dialog = false, thumbnailClass }: {
   const thumbnailRef = useRef<HTMLButtonElement>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const previewUrl = useRef("");
+  const previewStarted = useRef(false);
   const titleId = useId();
   useEffect(() => () => {
     previewRequest.current?.abort();
@@ -771,6 +760,7 @@ function Preview({ item, type, dialog = false, thumbnailClass }: {
   }, []);
   const preview = useCallback(async () => {
     if (previewRequest.current || previewUrl.current) return;
+    previewStarted.current = true;
     const controller = new AbortController();
     previewRequest.current = controller;
     setError("");
@@ -801,7 +791,7 @@ function Preview({ item, type, dialog = false, thumbnailClass }: {
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      void preview();
+      if (!previewStarted.current) void preview();
     });
     observer.observe(target);
     return () => observer.disconnect();
@@ -829,7 +819,7 @@ function Preview({ item, type, dialog = false, thumbnailClass }: {
         aria-label={`Preview ${item.title}`} onClick={() => {
         dialogRef.current?.showModal();
         setPreviewOpen(true);
-        if (!source && !url && !loading) void preview();
+        if (!source && !url && !loading && !error) void preview();
       }}>
         {thumbnail ? <>
           {url ? <img src={url} alt="" /> : <ImageIcon size={24} aria-hidden="true" />}
@@ -903,8 +893,8 @@ function VideoUploadFields() {
   </>;
 }
 
-function MediaEditor({ profile, save, busy, admin, activeSection, onSelect, credentials }: {
-  profile: EditorData; save: Save; busy: boolean; admin: boolean;
+function MediaEditor({ profile, save, busy, activeSection, onSelect, credentials }: {
+  profile: EditorData; save: Save; busy: boolean;
   activeSection: MediaSection; onSelect: (section: MediaSection) => void; credentials: ReactNode;
 }) {
   const videoCount = profile.media.filter(item => item.purpose === "intro" || item.purpose === "video").length;
@@ -923,7 +913,7 @@ function MediaEditor({ profile, save, busy, admin, activeSection, onSelect, cred
       preview={item => <Preview key={item.fileVersion || item.id} item={item} type="asset" dialog thumbnailClass={mediaStyles.coverThumbnail} />} />;
 
     if (purpose === "brochure" || purpose === "report") return <SingleDocumentCard key={purpose} purpose={purpose} items={items}
-      active={!admin || activeSection === "pdf"} editable={profile.editable}
+      active={activeSection === "pdf"} editable={profile.editable}
       busy={busy} onSave={save} preview={item => <Preview item={item} type="asset" dialog />} />;
 
     const isVideo = config.type === "video";
@@ -981,7 +971,7 @@ function MediaEditor({ profile, save, busy, admin, activeSection, onSelect, cred
                 </label>
                 <input type="hidden" name="sourceUrl" value="" />
               </>}
-              <button type="submit" className={styles.primary}>{isVideo ? (admin ? "Save video" : "Add video") : (admin ? "Save media" : "Add media")}</button>
+              <button type="submit" className={styles.primary}>{isVideo ? "Save video" : "Save media"}</button>
             </fieldset>
           </form>
         )}
@@ -989,27 +979,22 @@ function MediaEditor({ profile, save, busy, admin, activeSection, onSelect, cred
     </details>;
   }
 
-  return admin ? (
+  return (
     <SectionLayout label="Media sections" sections={mediaSections} active={activeSection} onSelect={onSelect}>
       {({ id }) => <>
         {id === "video" && videoUsage}
         {id === "credentials" ? credentials : groups.filter(([, config]) => config.type === id).map(renderGroup)}
       </>}
     </SectionLayout>
-  ) : <div className={styles.stack}>
-    {groups.map(group => group[0] === "intro" ? <Fragment key="profile-video-usage">
-      {videoUsage}{renderGroup(group)}
-    </Fragment> : renderGroup(group))}
-    {credentials}
-  </div>;
+  );
 }
 
-function AdForm({ kind, ad, busy, save, onSaved, admin = false }: {
-  kind: AdKind; ad?: EditorAd; busy: boolean; save: Save; onSaved?: () => void; admin?: boolean;
+function AdForm({ kind, ad, busy, save, onSaved, admin }: {
+  kind: AdKind; ad?: EditorAd; busy: boolean; save: Save; onSaved?: () => void; admin: boolean;
 }) {
   const assetType = kind === "banner" ? "image" : "video";
   const fileHelpId = useId();
-  const showFileHelp = admin && kind === "banner";
+  const showFileHelp = kind === "banner";
   const fileLabel = showFileHelp ? (ad ? "Replace banner image" : "Banner image")
     : `${ad ? "Replace file" : "File"} (up to ${ASSET_LIMIT_MB[assetType]} MB)`;
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1030,7 +1015,7 @@ function AdForm({ kind, ad, busy, save, onSaved, admin = false }: {
   }
   return (
     <form onSubmit={onSubmit}>
-      <fieldset disabled={busy} className={admin ? styles.adFormFields : styles.fields} data-kind={kind}>
+      <fieldset disabled={busy} className={styles.adFormFields} data-kind={kind}>
         <input type="hidden" name="action" value="save_ad" />
         <input type="hidden" name="kind" value={kind} />
         {ad && <input type="hidden" name="id" value={ad.id} />}
@@ -1041,16 +1026,19 @@ function AdForm({ kind, ad, busy, save, onSaved, admin = false }: {
               aria-describedby={showFileHelp ? fileHelpId : undefined}
               onChange={kind === "banner" ? event => checkImageUploadSize(event.currentTarget) : undefined} />
           </label>
-          {showFileHelp && <span className={styles.adFileHelp} id={fileHelpId}>JPG, PNG or WebP · Up to {ASSET_LIMIT_MB.image} MB</span>}
+          {showFileHelp && <span className={styles.adFileHelp} id={fileHelpId}>
+            <strong>1600 × 400 px recommended</strong> (4:1)<br />
+            JPG, PNG or WebP · Up to {ASSET_LIMIT_MB.image} MB
+          </span>}
         </div>
         {kind === "video" ? <label>{ad ? "Replace with a video URL" : "Or a YouTube, Vimeo, MP4 or WebM URL"}<input type="url" name="sourceUrl" /></label>
           : <input type="hidden" name="sourceUrl" value="" />}
         <label>Destination URL<input type="url" name="linkUrl" defaultValue={ad?.linkUrl ?? ""} /></label>
         <label>Display order<input type="number" name="sortOrder" min={0} max={9999} required defaultValue={ad?.sortOrder ?? 0} /></label>
         <div className={styles.adFormFooter}>
-          <label className={admin ? styles.publishControl : styles.check}>
-            <input type="checkbox" role={admin ? "switch" : undefined} name="enabled" value="true" defaultChecked={ad?.vendorEnabled ?? false} />
-            {admin ? "Vendor enabled" : "Vendor switch on"}
+          <label className={styles.publishControl}>
+            <input type="checkbox" role="switch" name="enabled" value="true" defaultChecked={ad?.vendorEnabled ?? false} />
+            {admin ? "Vendor enabled" : "Enable ad"}
           </label>
           <button type="submit" className={styles.primary}>{ad ? "Save ad" : "Add ad"}</button>
         </div>
@@ -1063,8 +1051,8 @@ function deleteAd(ad: EditorAd, save: Save) {
   if (window.confirm(`Delete “${ad.title}”?`)) void save({ action: "delete_ad", id: ad.id });
 }
 
-function AdminAdCard({ ad, status, editable, busy, save }: {
-  ad: EditorAd; status: string; editable: boolean; busy: boolean; save: Save;
+function AdCard({ ad, status, editable, busy, save, admin }: {
+  ad: EditorAd; status: string; editable: boolean; busy: boolean; save: Save; admin: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const formId = useId();
@@ -1087,23 +1075,23 @@ function AdminAdCard({ ad, status, editable, busy, save }: {
           <Preview key={ad.fileVersion || ad.sourceUrl || ad.id} item={ad} type="ad" dialog />
           {editable && <button type="button" className={styles.adAction} aria-expanded={editing} aria-controls={formId}
             disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "Close editor" : "Edit ad"}</button>}
-          <button type="button" className={styles.adAction} disabled={busy}
+          {admin && <button type="button" className={styles.adAction} disabled={busy}
             onClick={() => void save({ action: "moderate", id: ad.id, enabled: !ad.adminEnabled })}>
             {ad.adminEnabled ? "Block ad" : "Lift admin block"}
-          </button>
+          </button>}
           {editable && <button type="button" className={`${styles.adAction} ${styles.adDelete}`} disabled={busy}
             onClick={() => deleteAd(ad, save)}>Delete ad</button>}
         </div>
       </div>
       {editable && <div id={formId} className={styles.adFormPanel} hidden={!editing}>
-        <AdForm kind={ad.kind} ad={ad} busy={busy} save={save} onSaved={() => setEditing(false)} admin />
+        <AdForm kind={ad.kind} ad={ad} busy={busy} save={save} onSaved={() => setEditing(false)} admin={admin} />
       </div>}
     </article>
   );
 }
 
-function AdminAdGroup({ kind, title, count, editable, busy, save, children }: {
-  kind: AdKind; title: string; count: number; editable: boolean; busy: boolean; save: Save; children: ReactNode;
+function AdGroup({ kind, title, count, editable, busy, save, admin, children }: {
+  kind: AdKind; title: string; count: number; editable: boolean; busy: boolean; save: Save; admin: boolean; children: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const formId = useId();
@@ -1127,7 +1115,7 @@ function AdminAdGroup({ kind, title, count, editable, busy, save, children }: {
         </button>}
       </div>
       {canAdd && <div id={formId} className={styles.adFormPanel} hidden={!adding}>
-        <AdForm kind={kind} busy={busy} save={save} onSaved={() => setAdding(false)} admin />
+        <AdForm kind={kind} busy={busy} save={save} onSaved={() => setAdding(false)} admin={admin} />
       </div>}
       {count === 0 && !adding && <p className={styles.adEmpty}>No ads added yet.</p>}
       {children}
@@ -1141,63 +1129,37 @@ function AdEditor({ profile, admin, busy, save }: { profile: EditorData; admin: 
 
   function renderAds({ id: kind, title }: { id: AdKind; title: string }) {
     const ads = profile.ads.filter(ad => ad.kind === kind && !ad.deleted);
-    const archived = profile.ads.filter(ad => ad.kind === kind && ad.deleted);
-    const items = <div className={styles.stack}>
-      {ads.map(ad => {
-        const status = !ad.adminEnabled ? "Blocked by admin" : !ad.vendorEnabled ? "Off" : profile.active && profile.approved ? "Running" : "Ready when public";
-
-        if (admin) return <AdminAdCard key={ad.id} ad={ad} status={status} editable={profile.editable} busy={busy} save={save} />;
-
-        return <div className={styles.item} key={ad.id}>
-          <div className={styles.adHead}>
-            <strong>{ad.title}</strong>
-            <span data-ad-status={status}>{status}</span>
-          </div>
-          <Preview key={ad.fileVersion || ad.sourceUrl || ad.id} item={ad} type="ad" />
-          {profile.editable && <details className={styles.group}><summary>Edit ad</summary><AdForm kind={kind} ad={ad} busy={busy} save={save} /></details>}
-          <div className={styles.chips}>
-            {profile.editable && <button type="button" className={styles.small} disabled={busy}
-              onClick={() => deleteAd(ad, save)}>Delete ad</button>}
-          </div>
-        </div>;
-      })}
-      {archived.length > 0 && <details className={styles.group}>
-        <summary>Deleted ads with admin blocks ({archived.length})</summary>
-        {archived.map(ad => <div className={styles.adHead} key={ad.id}>
-          <span>{ad.title}</span>
-          <button type="button" className={styles.small} disabled={busy} onClick={() => void save({ action: "moderate", id: ad.id, enabled: true })}>Lift admin block</button>
-        </div>)}
-      </details>}
-      {!admin && profile.editable && (ads.length < AD_LIMITS[kind]
-        ? <details className={styles.group}><summary>Add {kind === "banner" ? "banner ad" : "video ad"}</summary><AdForm kind={kind} busy={busy} save={save} /></details>
-        : <p>Limit reached. Delete an ad to add another.</p>)}
-    </div>;
-
-    if (admin) {
-      return (
-        <AdminAdGroup kind={kind} title={title} count={ads.length} editable={profile.editable} busy={busy} save={save}>
-          {items}
-        </AdminAdGroup>
-      );
-    }
-
-    return <details className={styles.group} key={kind} open>
-      <summary>{title} ({ads.length}/{AD_LIMITS[kind]})</summary>
-      {items}
-    </details>;
+    const archived = admin ? profile.ads.filter(ad => ad.kind === kind && ad.deleted) : [];
+    return (
+      <AdGroup kind={kind} title={title} count={ads.length} editable={profile.editable} busy={busy} save={save} admin={admin}>
+        <div className={styles.stack}>
+          {ads.map(ad => {
+            const status = !ad.adminEnabled ? "Blocked by admin" : !ad.vendorEnabled ? "Off" : profile.active && profile.approved ? "Running" : "Ready when public";
+            return <AdCard key={ad.id} ad={ad} status={status} editable={profile.editable} busy={busy} save={save} admin={admin} />;
+          })}
+          {archived.length > 0 && <details className={styles.group}>
+            <summary>Deleted ads with admin blocks ({archived.length})</summary>
+            {archived.map(ad => <div className={styles.adHead} key={ad.id}>
+              <span>{ad.title}</span>
+              <button type="button" className={styles.small} disabled={busy} onClick={() => void save({ action: "moderate", id: ad.id, enabled: true })}>Lift admin block</button>
+            </div>)}
+          </details>}
+        </div>
+      </AdGroup>
+    );
   }
 
-  return admin ? (
+  return (
     <SectionLayout label="Advertising sections" sections={adSections} active={activeSection} onSelect={setActiveSection}>
       {renderAds}
     </SectionLayout>
-  ) : <div className={styles.stack}>{adSections.map(renderAds)}</div>;
+  );
 }
 
 function RichProfilePlaceholder() {
   return (
     <div className={styles.stack} aria-hidden="true">
-      <div className={styles.adminTabs}>
+      <div className={styles.editorTabs}>
         {editorSections.map(({ id }) => (
           <div className={styles.loadingTab} key={id}>
             <span className={styles.skeletonIcon} />
@@ -1253,7 +1215,10 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
-  const newsImageInFlight = useRef(false);
+  const [pendingRefresh, setPendingRefresh] = useState<{ applySavedContent?: ApplySavedContent } | null>(null);
+  const inFlight = useRef(false);
+  const reloadRequired = failure.includes("Reload before ") || failure.includes("Reload the editor before retrying");
+  const writesLocked = Boolean(pendingRefresh) || reloadRequired;
 
   useEffect(() => {
     let current = true;
@@ -1268,7 +1233,41 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
     return () => { current = false; };
   }, [url, reload]);
 
+  async function refreshEditor(applySavedContent?: ApplySavedContent) {
+    const next = await callEditor<ApiData>(url);
+    if (applySavedContent) {
+      setData(next);
+      const preservedDraft = applySavedContent(next.profile.content);
+      setRevision(next.profile.revision);
+      if (preservedDraft && next.profile.revision > revision + 1) {
+        setFailure("Your changes were saved. This profile was also updated in another session. Reload before saving the remaining draft.");
+      }
+    } else {
+      // Media and ad saves do not resolve a concurrent content edit.
+      setData(current => current && next.profile.revision !== revision
+        ? { ...next, profile: { ...next.profile, content: current.profile.content } }
+        : next);
+    }
+  }
+
+  async function retryRefresh() {
+    if (!pendingRefresh || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await refreshEditor(pendingRefresh.applySavedContent);
+      setPendingRefresh(null);
+    } catch {
+      // Keep the saved operation and any other draft until a read succeeds.
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   const save: Save = async (input, applySavedContent) => {
+    if (inFlight.current || writesLocked) return false;
+    inFlight.current = true;
     setBusy(true);
     setFailure("");
     setNotice("");
@@ -1299,30 +1298,27 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
       if (onSaveSuccess) onSaveSuccess();
       else setNotice("Changes saved.");
       try {
-        const next = await callEditor<ApiData>(url);
-        setData(next);
-        if (applySavedContent) {
-          applySavedContent(next.profile.content);
-          setRevision(next.profile.revision);
-        }
+        await refreshEditor(applySavedContent);
       } catch {
-        setFailure("Changes were saved. Reload this editor to see the latest state.");
+        setPendingRefresh({ applySavedContent });
       }
       return true;
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Could not save changes.");
       return false;
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
 
   const uploadNewsImage: UploadNewsImage = async (file, title) => {
-    if (busy || newsImageInFlight.current) throw new Error("Wait for the current operation to finish, then try again.");
+    if (writesLocked) throw new Error("Refresh the editor before uploading an image.");
+    if (inFlight.current) throw new Error("Wait for the current operation to finish, then try again.");
     if ((data?.profile.media.filter(item => item.purpose === "gallery").length ?? 0) >= MEDIA.gallery.limit) {
       throw new Error("Image limit reached. Remove an unused image in Media before uploading another.");
     }
-    newsImageInFlight.current = true;
+    inFlight.current = true;
     setBusy(true);
     setFailure("");
     setNotice("");
@@ -1341,27 +1337,21 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
       } : current);
       return imageId;
     } finally {
-      newsImageInFlight.current = false;
+      inFlight.current = false;
       setBusy(false);
     }
   };
 
-  const editorClass = admin ? `${styles.editor} ${styles.adminEditor}` : styles.editor;
   if (!data || !content) {
     const retry = () => {
       setFailure("");
       setReload(count => count + 1);
     };
-    if (!admin) return <section className={editorClass}>
-      <h2>Rich Profile</h2>
-      {failure ? <><p role="alert">{failure}</p><button className={styles.small} type="button" onClick={retry}>Retry</button></> : <p role="status">Loading Rich Profile…</p>}
-    </section>;
-
     return (
-      <section className={editorClass} aria-labelledby={`${editorId}-title`}>
-        <div className={styles.adminHeading}>
-          <div className={styles.adminIdentity}>
-            <span className={styles.adminProfileIcon} data-error={Boolean(failure)} aria-hidden="true">
+      <section className={styles.editor} aria-labelledby={`${editorId}-title`}>
+        <div className={styles.profileHeading}>
+          <div className={styles.profileIdentity}>
+            <span className={styles.profileIcon} data-error={Boolean(failure)} aria-hidden="true">
               {failure ? <CircleAlert size={21} /> : <LoaderCircle size={21} className={styles.loadingSpinner} />}
             </span>
             <div>
@@ -1388,7 +1378,7 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
   async function submitContent(event: FormEvent<HTMLFormElement>, section: "details" | "credentials") {
     event.preventDefault();
     const savingCredentials = section === "credentials";
-    if (busy || !profile.editable || !content || (admin && !(savingCredentials ? credentialsDirty : detailsDirty))) return;
+    if (busy || writesLocked || !profile.editable || !content || !(savingCredentials ? credentialsDirty : detailsDirty)) return;
     const editor = editorRef.current;
     const invalid = event.currentTarget.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
       ":is(input, select, textarea):invalid",
@@ -1399,9 +1389,10 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
       if (credential) {
         flushSync(() => {
           setCredentialSection(credential.id);
-          if (admin) { setActiveSection("media"); setMediaSection("credentials"); }
+          setActiveSection("media");
+          setMediaSection("credentials");
         });
-      } else if (admin) {
+      } else {
         const target = detailSections.find(item => item.id === section);
         if (target) flushSync(() => { setActiveSection("details"); setDetailSection(target.id); });
       }
@@ -1414,12 +1405,13 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
     }
     const payload = { action: "content", revision, content: savingCredentials
       ? { ...profile.content, ...draftCredentials } : { ...content, ...savedCredentials } };
-    const applySavedContent = (saved: RichContent) => {
+    const keepOtherDraft = savingCredentials ? detailsDirty : credentialsDirty;
+    const applySavedContent: ApplySavedContent = saved => {
       setContent(current => {
-        if (!current) return saved;
-        if (savingCredentials) return detailsDirty ? { ...current, ...credentialRecords(saved) } : saved;
-        return credentialsDirty ? { ...saved, ...credentialRecords(current) } : saved;
+        if (!current || !keepOtherDraft) return saved;
+        return savingCredentials ? { ...current, ...credentialRecords(saved) } : { ...saved, ...credentialRecords(current) };
       });
+      return keepOtherDraft;
     };
     const selectedFiles = savingCredentials ? attachments.filter(attachment => attachment.file) : [];
     if (savingCredentials && attachments.some(attachment => attachment.error && !attachment.file)) {
@@ -1458,27 +1450,34 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
     if (await save(form, applySavedContent)) setAttachments([]);
   }
 
-  const formProps = { admin, editable: profile.editable, busy };
+  const formProps = { editable: profile.editable, busy, locked: writesLocked };
+  const disableActions = busy || writesLocked;
   const editorContent: Record<EditorSection, ReactNode> = {
     details: (
       <RichContentForm {...formProps} dirty={detailsDirty} submit={event => void submitContent(event, "details")}>
-        <ProfileDetailFields content={content} setContent={setContent} catalog={catalog} admin={admin}
+        <ProfileDetailFields content={content} setContent={setContent} catalog={catalog} admin={admin} editable={profile.editable}
           activeSection={detailSection} onSelect={setDetailSection} uploadNewsImage={uploadNewsImage} />
       </RichContentForm>
     ),
     media: (
-      <MediaEditor profile={profile} admin={admin} busy={busy} save={save} activeSection={mediaSection} onSelect={setMediaSection}
+      <MediaEditor profile={profile} busy={disableActions} save={save} activeSection={mediaSection} onSelect={setMediaSection}
         credentials={<CredentialRecords content={content} setContent={setContent} catalog={catalog} profile={profile} save={save}
           attachments={attachments} setAttachments={setAttachments} active={credentialSection} onSelect={setCredentialSection}
-          renderForm={children => <RichContentForm {...formProps} dirty={credentialsDirty} readOnlyPreview
+          renderForm={children => <RichContentForm {...formProps} dirty={credentialsDirty}
             submit={event => void submitContent(event, "credentials")} saveLabel="Save changes">{children}</RichContentForm>} />} />
     ),
-    ads: <AdEditor profile={profile} admin={admin} busy={busy} save={save} />,
+    ads: <AdEditor profile={profile} admin={admin} busy={disableActions} save={save} />,
   };
   const richIsLive = profile.active && profile.approved;
-  const status = profile.active
-    ? profile.approved ? "Live" : "Enabled"
-    : profile.approved ? "Basic Profile live" : "Basic Profile selected";
+  const status = admin
+    ? (profile.active ? (profile.approved ? "Live" : "Enabled") : (profile.approved ? "Basic Profile live" : "Basic Profile selected"))
+    : (!profile.approved ? "Pending approval" : richIsLive ? "Rich Profile live" : "Basic Profile live");
+  const activationRequired = !admin && !profile.active;
+  const statusMessage = admin
+    ? (!profile.approved ? "The public page becomes available after vendor approval." : "")
+    : activationRequired ? ""
+      : !profile.approved ? "You can edit your Rich Profile after vendor approval."
+      : !profile.editable ? "Your account is pending approval to edit this Rich Profile." : "";
   const tabId = (key: EditorSection) => `${editorId}-tab-${key}`;
   const panelId = (key: EditorSection) => `${editorId}-panel-${key}`;
 
@@ -1499,61 +1498,69 @@ export default function RichProfileEditor({ adminVendorId, adminVendorApproved, 
   }
 
   return (
-    <section ref={editorRef} className={editorClass} aria-labelledby={`${editorId}-title`}>
-      <div className={admin ? styles.adminHeading : styles.heading}>
-        {admin ? (
-          <div className={styles.adminIdentity}>
-            <span className={styles.adminProfileIcon}><Sparkles size={21} aria-hidden="true" /></span>
-            <div>
-              <div className={styles.headingTitle}>
-                <h2 id={`${editorId}-title`}>Rich Profile</h2>
-                <span className={styles.profileStatus} data-live={richIsLive}>{status}</span>
-              </div>
-              {!profile.approved && <p>The public page becomes available after vendor approval.</p>}
-            </div>
-          </div>
-        ) : (
+    <section ref={editorRef} className={styles.editor} aria-labelledby={`${editorId}-title`}>
+      <div className={styles.profileHeading}>
+        <div className={styles.profileIdentity}>
+          <span className={styles.profileIcon}><Sparkles size={21} aria-hidden="true" /></span>
           <div>
-            <h2 id={`${editorId}-title`}>Rich Profile</h2>
-            <p>{profile.active ? profile.approved ? "Active on the public vendor page." : "Enabled. The vendor page appears after approval."
-              : "Your Rich Profile is inactive. Saved details are read-only."}</p>
+            <div className={styles.headingTitle}>
+              <h2 id={`${editorId}-title`}>Rich Profile</h2>
+              <span className={styles.profileStatus} data-live={richIsLive}>{status}</span>
+            </div>
+            {statusMessage && <p>{statusMessage}</p>}
           </div>
-        )}
-        <div className={admin ? styles.adminActions : styles.chips}>
-          {admin && <button className={styles.adminProfileAction} data-activate={!profile.active} type="button" disabled={busy}
+        </div>
+        {(admin || profile.approved) && <div className={styles.profileActions}>
+          {admin && <button className={styles.adminProfileAction} data-activate={!profile.active} type="button" disabled={disableActions}
             onClick={() => void save({ action: "activate", active: !profile.active })}>
             {profile.active && <ArrowLeftRight size={15} aria-hidden="true" />}
             {profile.active ? (profile.approved ? "Publish Basic Profile" : "Select Basic Profile") : "Activate Rich Profile"}
           </button>}
-          {profile.approved && <Link className={admin ? styles.adminPreview : undefined} href={profile.href} prefetch={false} rel="noreferrer" target="_blank">
-            View public profile {admin && <ArrowUpRight size={15} aria-hidden="true" />}
+          {profile.approved && <Link className={styles.publicProfileLink} href={profile.href} prefetch={false} rel="noreferrer" target="_blank">
+            View public profile <ArrowUpRight size={15} aria-hidden="true" />
           </Link>}
-        </div>
+        </div>}
       </div>
-      {(notice || failure) && <div className={styles.feedback} role={failure ? "alert" : "status"}>
-        <span>{failure || notice}</span>
-        {failure && <button className={styles.small} type="button" disabled={busy} onClick={() => setReload(count => count + 1)}>Reload editor</button>}
-      </div>}
-      {admin && activeSection === "details" && profile.draftContent && (
-        <p className={styles.prefillNotice}>Filled from existing vendor data. Review and save the profile details to apply.</p>
-      )}
-      {admin ? <>
-        <div className={styles.adminTabs} role="tablist" aria-label="Rich Profile sections">
-          {editorSections.map(({ id, tab, icon: Icon }, index) => (
-            <button key={id} type="button" role="tab" id={tabId(id)} aria-controls={panelId(id)}
-              aria-selected={activeSection === id} tabIndex={activeSection === id ? 0 : -1}
-              onClick={() => setActiveSection(id)} onKeyDown={event => navigateTabs(event, index)}>
-              <Icon size={17} aria-hidden="true" />{tab}
-            </button>
-          ))}
+      {activationRequired && <div className={styles.activationNotice} role="note">
+        <CircleAlert size={21} aria-hidden="true" />
+        <div>
+          <strong>Contact an admin to activate your Rich Profile.</strong>
+          {!profile.approved && <p>Editing also requires vendor approval.</p>}
         </div>
-        {editorSections.map(({ id }) => (
-          <div key={id} className={styles.adminPanel} role="tabpanel" id={panelId(id)} aria-labelledby={tabId(id)} hidden={activeSection !== id}>
-            {editorContent[id]}
-          </div>
+      </div>}
+      {(notice || failure || pendingRefresh) && <div className={styles.feedback} role={failure ? "alert" : "status"}>
+        <span>{pendingRefresh ? "Changes were saved. Refresh the editor to see the latest state." : failure || notice}</span>
+        {pendingRefresh && <button className={styles.small} type="button" disabled={busy} onClick={() => void retryRefresh()}>
+          {busy ? "Refreshing…" : "Refresh editor"}
+        </button>}
+        {reloadRequired && <button className={styles.small} type="button" disabled={busy} onClick={() => {
+          if (!window.confirm("Reload the editor and discard unsaved Rich Profile changes?")) return;
+          setData(null);
+          setContent(null);
+          setFailure("");
+          setReload(count => count + 1);
+        }}>Reload editor</button>}
+      </div>}
+      {activeSection === "details" && profile.draftContent && (
+        <p className={styles.prefillNotice}>
+          Filled from existing vendor data. {profile.editable
+            ? "Review and save the profile details to apply."
+            : "You can save these details once editing is enabled."}
+        </p>
+      )}
+      <div className={styles.editorTabs} role="tablist" aria-label="Rich Profile sections">
+        {editorSections.map(({ id, tab, icon: Icon }, index) => (
+          <button key={id} type="button" role="tab" id={tabId(id)} aria-controls={panelId(id)}
+            aria-selected={activeSection === id} tabIndex={activeSection === id ? 0 : -1}
+            onClick={() => setActiveSection(id)} onKeyDown={event => navigateTabs(event, index)}>
+            <Icon size={17} aria-hidden="true" />{tab}
+          </button>
         ))}
-      </> : editorSections.map(({ id, title }) => (
-        <details className={styles.group} key={id}><summary>{title}</summary>{editorContent[id]}</details>
+      </div>
+      {editorSections.map(({ id }) => (
+        <div key={id} className={styles.editorPanel} role="tabpanel" id={panelId(id)} aria-labelledby={tabId(id)} hidden={activeSection !== id}>
+          {editorContent[id]}
+        </div>
       ))}
     </section>
   );
