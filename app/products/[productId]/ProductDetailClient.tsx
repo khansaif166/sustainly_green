@@ -17,7 +17,7 @@ import Header from "@/app/components/Header";
 import Footer from "@/app/components/layouts/Footer";
 import BuyerRFQModal from "../../components/ContactVendorModal";
 import { getStoredSession } from "@/lib/supabaseAuth";
-import { formatMoq } from "@/lib/productMoq";
+import { hasPublicPrice, isPriceOnRequest, listingPriceText, priceUnitSuffix } from "@/lib/productPricing";
 import type { PublicProduct } from "@/lib/supabasePublic";
 import { categoryHref, productHref, vendorHref } from "@/lib/slug";
 import ProductSpecificationsTable from "@/app/components/product-specifications/ProductSpecificationsTable";
@@ -46,11 +46,9 @@ export default function ProductDetailClient({
   const listingLabel = Array.isArray(product.listingType)
     ? product.listingType.join(" · ")
     : product.listingType || "Product";
-  const hasPublicPrice =
-    typeof product.price === "number" &&
-    product.price > 0 &&
-    product.priceType !== "Price on Request";
-  const minimumOrder = formatMoq(product.moq, product.moqUnit);
+  const hasPrice = hasPublicPrice(product.price, product.priceType);
+  const showPricing = !isPriceOnRequest(product.priceType);
+  const minimumOrder = product.moq && product.moq > 0 ? product.moq : undefined;
 
   const categoryBreadcrumbs: Array<{ label: string; href?: string }> = [];
   if (product.categoryName) {
@@ -216,34 +214,41 @@ export default function ProductDetailClient({
                   />
                 </div>
 
-                <div className="mt-6 rounded-2xl bg-gray-50 p-5 ring-1 ring-inset ring-gray-100">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-500">
-                    Pricing
-                  </p>
-                  {hasPublicPrice ? (
-                    <p className="mt-1 text-2xl font-bold text-gray-950">
-                      {product.currency} {product.price}
-                      {product.priceType === "Starts From" && "+"}
-                    </p>
-                  ) : (
-                    <>
-                      <p className="mt-1 text-2xl font-bold text-gray-950">
-                        Contact for pricing
+                {(showPricing || minimumOrder) && (
+                  <div className="mt-6 rounded-2xl bg-gray-50 p-5 ring-1 ring-inset ring-gray-100">
+                    {showPricing && (
+                      <>
+                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-500">
+                          Pricing
+                        </p>
+                        {hasPrice ? (
+                          <p className="mt-1 text-2xl font-bold text-gray-950">
+                            {product.currency} {product.price}
+                            {product.priceType === "Starts From" && "+"}
+                            {priceUnitSuffix(product.priceUnit)}
+                          </p>
+                        ) : (
+                          <>
+                            <p className="mt-1 text-2xl font-bold text-gray-950">
+                              Contact for pricing
+                            </p>
+                            <p className="mt-1 text-sm leading-5 text-gray-500">
+                              Pricing is shared privately based on quantity and delivery requirements.
+                            </p>
+                          </>
+                        )}
+                      </>
+                    )}
+                    {minimumOrder && (
+                      <p className="mt-1 text-sm text-gray-600">
+                        Minimum order:{" "}
+                        <span className="font-semibold text-gray-800">
+                          {minimumOrder}
+                        </span>
                       </p>
-                      <p className="mt-1 text-sm leading-5 text-gray-500">
-                        Pricing is shared privately based on quantity and delivery requirements.
-                      </p>
-                    </>
-                  )}
-                  {minimumOrder && (
-                    <p className="mt-1 text-sm text-gray-600">
-                      Minimum order:{" "}
-                      <span className="font-semibold text-gray-800">
-                        {minimumOrder}
-                      </span>
-                    </p>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
                 {(product.tagNames?.length ?? 0) > 0 && (
                   <div className="mt-6">
@@ -338,9 +343,7 @@ export default function ProductDetailClient({
                         {/* Price matches BrowseClient */}
                         <div className="mt-auto pt-3">
                           <p className="text-[15px] font-extrabold text-gray-900">
-                            {typeof p.price === "number" && p.price > 0 && p.priceType !== "Price on Request"
-                              ? `${p.currency || '₹'} ${p.price}`
-                              : p.priceType || "Price on request"}
+                            {listingPriceText(p, p.priceType || "Price on request")}
                           </p>
                         </div>
                       </div>

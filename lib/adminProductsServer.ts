@@ -1,6 +1,6 @@
 import { supabaseServiceFetch, supabaseServiceFetchAll } from "@/lib/supabaseServer";
 import { productSpecificationsPayload } from "@/lib/productSpecifications";
-import { productMoqPayload } from "@/lib/productMoq";
+import { productPricingPayload } from "@/lib/productPricing";
 import {
   PRODUCT_SELECT,
   PRODUCT_DETAIL_SELECT,
@@ -195,6 +195,7 @@ export async function loadAdminVendor(vendorId: string) {
 export function buildAdminProductPayload(
   body: Record<string, unknown>,
   vendor: VendorRow,
+  existing?: Pick<ProductRow, "price_type" | "price">,
 ) {
   const title = stringOrNull(body.title);
 
@@ -216,10 +217,9 @@ export function buildAdminProductPayload(
     category_id: stringOrNull(body.categoryId),
     subcategory_id: stringOrNull(body.subCategoryId),
     product_type_id: stringOrNull(body.productTypeId),
-    price_type: stringOrNull(body.priceType),
-    price: numberOrNull(body.price),
+    ...productPricingPayload(body, existing),
     currency: stringOrNull(body.currency) || "INR",
-    ...productMoqPayload(body, numberOrNull(body.moq)),
+    moq: numberOrNull(body.moq),
     discount: stringOrNull(body.discount),
     ship_regions: stringArray(body.shipRegions),
     in_stock: body.inStock !== false,

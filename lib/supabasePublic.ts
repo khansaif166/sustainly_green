@@ -1,5 +1,5 @@
 import { readProductSpecifications, type ProductSpecification } from "@/lib/productSpecifications";
-import type { MoqUnit } from "@/lib/productMoq";
+import { isPriceOnRequest, readPriceUnit, type PriceUnit } from "@/lib/productPricing";
 
 type SupabaseVendorRow = {
   id: string;
@@ -52,7 +52,7 @@ type SupabaseProductRow = {
   price: number | string | null;
   currency: string | null;
   moq: number | string | null;
-  moq_unit: MoqUnit | null;
+  price_unit: PriceUnit | null;
   ship_regions: string[] | null;
   in_stock: boolean | null;
   sustainability_claim: string | null;
@@ -148,7 +148,7 @@ export type PublicProduct = {
   price?: number;
   currency: string;
   moq?: number;
-  moqUnit?: MoqUnit;
+  priceUnit?: PriceUnit;
   sustainabilityTags: string[];
   tagNames: string[];
   approved: boolean;
@@ -232,7 +232,7 @@ const PRODUCT_SELECT = [
   "price",
   "currency",
   "moq",
-  "moq_unit",
+  "price_unit",
   "ship_regions",
   "in_stock",
   "sustainability_claim",
@@ -413,10 +413,10 @@ function mapProduct(row: SupabaseProductRow): PublicProduct {
     productTypeId: stringValue(row.product_type_id) || undefined,
     productTypeName: stringValue(row.product_type?.name) || undefined,
     priceType: stringValue(row.price_type) || undefined,
-    price: numberValue(row.price),
+    price: isPriceOnRequest(row.price_type) ? undefined : numberValue(row.price),
     currency: stringValue(row.currency) || "INR",
     moq: numberValue(row.moq),
-    moqUnit: row.moq_unit ?? undefined,
+    priceUnit: readPriceUnit(row.price_unit) ?? undefined,
     sustainabilityTags: sustainabilityClaim ? [sustainabilityClaim] : [],
     tagNames: sustainabilityClaim ? [sustainabilityClaim] : [],
     approved: Boolean(row.approved),

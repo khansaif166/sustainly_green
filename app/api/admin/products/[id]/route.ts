@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { apiError, apiOk } from "@/lib/apiResponse";
-import { MoqValidationError } from "@/lib/productMoq";
+import { ProductPricingError } from "@/lib/productPricing";
 import { ProductSpecificationValidationError } from "@/lib/productSpecifications";
 import { ProductTypeValidationError, validateProductTypeSelection } from "@/lib/productTypeValidation";
 import { productHref } from "@/lib/slug";
@@ -37,6 +37,7 @@ function revalidateProductSurfaces(id: string, title?: string | null) {
   if (title) revalidatePath(productHref(id, title));
   revalidatePath("/products/[productId]/[productSlug]", "page");
   revalidatePath("/browse");
+  revalidatePath("/find-vendors/[vendorId]", "page");
   revalidatePath("/");
 }
 
@@ -143,6 +144,7 @@ export async function PUT(
         approved: body.approved ?? existing.approved,
       },
       vendor,
+      existing,
     );
 
     await supabaseServiceFetch<void>(
@@ -169,7 +171,8 @@ export async function PUT(
     if (configError) return apiError(configError.message, configError.status);
     if (error instanceof ProductSpecificationValidationError) return apiError(error.message, 400, { issues: error.issues });
     if (error instanceof ProductTypeValidationError) return apiError(error.message, 400);
-    if (error instanceof MoqValidationError) return apiError(error.message, 400);
+    if (error instanceof ProductPricingError) return apiError(error.message, 400);
+    if (error instanceof SupabaseHttpError && error.code === "22023") return apiError(error.message, 400);
     if (error instanceof SupabaseHttpError && error.code === "23514") return apiError("Product type no longer matches this listing. Choose an active type and retry.", 400);
     if (error instanceof Error && error.message === "Listing title is required.") {
       return apiError(error.message, 400);

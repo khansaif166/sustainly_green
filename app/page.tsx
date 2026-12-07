@@ -7,7 +7,7 @@ import {
   fetchPublishedBlogs,
 } from "@/lib/supabasePublic";
 import { getSiteUrl, SITE_NAME, SITE_DESCRIPTION } from "@/lib/site";
-import { formatMoq } from "@/lib/productMoq";
+import { hasPublicPrice, isPriceOnRequest, priceUnitSuffix } from "@/lib/productPricing";
 import HomeClient, {
   type BlogCard,
   type CategoryItem,
@@ -182,20 +182,16 @@ const getHomepageData = cache(async () => {
 
     if (products.length > 0) {
       const cards = products.map((product, index) => {
-        const minimumOrder = formatMoq(product.moq, product.moqUnit);
+        const amount = product.price;
+        const currency = product.currency;
+        const price = amount !== undefined && hasPublicPrice(amount, product.priceType)
+          ? (currency === "INR" ? `₹${amount.toLocaleString("en-IN")}` : `${currency} ${amount.toLocaleString()}`) + priceUnitSuffix(product.priceUnit)
+          : isPriceOnRequest(product.priceType) ? "" : "Price on request";
         return {
           id: product.id,
           title: product.title || `Product ${index + 1}`,
-          price:
-            product.priceType === "Price on Request" ||
-            product.price === undefined ||
-            product.price <= 0
-              ? "Price on request"
-              : product.currency === "INR"
-                ? `₹${product.price.toLocaleString("en-IN")}`
-                : `${product.currency} ${product.price.toLocaleString()}`,
-          unit: minimumOrder ? undefined : "Unit",
-          minimumOrder,
+          price,
+          minimumOrder: product.moq && product.moq > 0 ? String(product.moq) : undefined,
           vendor: product.vendorName,
           image: product.images[0] || undefined,
           ecoVerified: product.ecoVerified,

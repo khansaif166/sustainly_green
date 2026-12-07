@@ -4,6 +4,8 @@
  * Keep this file free of server-only imports so client components can use it.
  */
 
+import { hasPublicPrice } from "./productPricing";
+
 /** Upper bound for the description field (the DB column is unbounded text). */
 export const DESCRIPTION_MAX_CHARS = 5000;
 
@@ -222,12 +224,6 @@ export type SeoProductReport = {
 
 function normalize(text: string) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-/** Same rule the public product page uses to decide whether a price is shown. */
-export function hasPublicPrice(price: number | string | null, priceType: string | null) {
-  const value = typeof price === "string" ? Number(price) : price;
-  return typeof value === "number" && Number.isFinite(value) && value > 0 && priceType !== "Price on Request";
 }
 
 export function analyzeProductSeo(products: SeoProductInput[]): SeoProductReport[] {

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchCurrentProfile, getStoredSession } from "@/lib/supabaseAuth";
-import { formatMoq, type MoqUnit } from "@/lib/productMoq";
+import { listingPriceText, type PriceUnit } from "@/lib/productPricing";
 import Link from "next/link";
 import {
   ArrowLeft, Send, Package, MapPin, AlarmClock,
@@ -24,10 +24,11 @@ type Product = {
   vendorName: string;
   title: string;
   description: string;
+  priceType: string | null;
   price: number | string | null;
+  priceUnit: PriceUnit | null;
   currency: string;
   moq: number | string | null;
-  moqUnit: MoqUnit | null;
   imageUrl: string | null;
 };
 
@@ -124,7 +125,8 @@ function ProductPickerModal({ token, onSelect, onClose }: {
           {!loading && filtered.length > 0 && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12 }}>
               {filtered.map(p => {
-                const minimumOrder = formatMoq(p.moq, p.moqUnit);
+                const price = listingPriceText(p);
+                const minimumOrder = Number(p.moq) > 0 ? p.moq : null;
                 return (
                   <button
                     key={p.id}
@@ -157,9 +159,9 @@ function ProductPickerModal({ token, onSelect, onClose }: {
                     <div style={{ padding: "12px 14px 14px", flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
                       <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: "#111", lineHeight: 1.35 }}>{p.title}</p>
                       <p style={{ margin: 0, fontSize: 11.5, color: "#6b7280", fontWeight: 600 }}>by {p.vendorName}</p>
-                      {(p.price || minimumOrder) && (
+                      {(price || minimumOrder) && (
                         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 2 }}>
-                          {p.price && <span style={{ fontSize: 12, fontWeight: 700, color: "#16a34a" }}>{p.currency} {p.price}</span>}
+                          {price && <span style={{ fontSize: 12, fontWeight: 700, color: "#16a34a" }}>{price}</span>}
                           {minimumOrder && <span style={{ fontSize: 11.5, color: "#9ca3af" }}>MOQ: {minimumOrder}</span>}
                         </div>
                       )}

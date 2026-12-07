@@ -1,3 +1,5 @@
+import { parsePositiveProductPrice, PRODUCT_PRICE_ERROR, PRODUCT_PRICE_TYPES } from "./productPricing";
+
 // Shared by the spreadsheet preview and authenticated import API.
 export const MAX_IMPORT_ROWS = 100;
 export const MAX_SPREADSHEET_BYTES = 10 * 1024 * 1024;
@@ -7,7 +9,7 @@ export const IMPORT_COLUMNS = [
   "ship_regions", "in_stock", "sustainability_tags", "sustainability_claim",
   "image_1", "image_2", "image_3", "image_4", "image_5",
 ] as const;
-export const REQUIRED_IMPORT_COLUMNS = ["title", "listing_type", "category_slug", "price_type"];
+export const REQUIRED_IMPORT_COLUMNS = ["title", "listing_type", "category_slug", "price_type", "price"];
 export type ImportColumn = typeof IMPORT_COLUMNS[number];
 export type ImportFields = Partial<Record<ImportColumn, string>>;
 export type ImportCatalog = {
@@ -45,7 +47,7 @@ export function validateImportFields(fields: ImportFields, catalog: ImportCatalo
     if (value.length > max) issue(field, `Use at most ${max} characters.`);
     return value;
   }
-  function choice(field: ImportColumn, options: string[], required = false) {
+  function choice(field: ImportColumn, options: readonly string[], required = false) {
     const value = text(field, 100, required);
     const found = options.find(option => key(option) === key(value));
     if (value && !found) issue(field, `Choose ${options.join(", ")}.`);
@@ -58,11 +60,11 @@ export function validateImportFields(fields: ImportFields, catalog: ImportCatalo
     if (normalized.some(value => !value)) issue(field, `Separate these values with semicolons: ${options.join(", ")}.`);
     return [...new Set(normalized.filter((value): value is string => Boolean(value)))];
   }
-  function number(field: "price" | "moq", required = false) {
-    const value = text(field, 40, required);
+  function orderQuantity() {
+    const value = text("moq", 40);
     if (!value) return null;
     if (!/^\d+(\.\d{1,2})?$/.test(value) || !Number.isFinite(Number(value)) || Number(value) > 999999999999.99) {
-      issue(field, "Use a nonnegative number with at most two decimal places, without currency symbols or commas.");
+      issue("moq", "Use a nonnegative number with at most two decimal places, without currency symbols or commas.");
       return null;
     }
     return Number(value);
@@ -82,9 +84,10 @@ export function validateImportFields(fields: ImportFields, catalog: ImportCatalo
   if (productTypeName && !subcategoryName) issue("product_type_name", "Select a subcategory before a product type.");
   const productTypes = catalog.productTypes.filter(type => type.subcategoryId === subcategories[0]?.id && key(type.name) === key(productTypeName));
   if (productTypeName && subcategoryName && productTypes.length !== 1) issue("product_type_name", "Use an active, unambiguous product type belonging to the selected subcategory.");
-  const priceType = choice("price_type", ["Fixed Price", "Starts From", "Price on Request"], true);
-  const price = number("price", Boolean(priceType && priceType !== "Price on Request"));
-  const moq = number("moq");
+  const priceType = choice("price_type", PRODUCT_PRICE_TYPES, true);
+  const price = parsePositiveProductPrice(fields.price);
+  if (price === null) issue("price", PRODUCT_PRICE_ERROR);
+  const moq = orderQuantity();
   const currency = text("currency", 3).toUpperCase() || "INR";
   if (!/^[A-Z]{3}$/.test(currency)) issue("currency", "Use a three-letter currency code, such as INR.");
   const availableFor = list("available_for", ["B2B", "B2C"]);

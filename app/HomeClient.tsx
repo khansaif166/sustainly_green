@@ -971,12 +971,14 @@ export default function HomeClient({
                   </div>
                   <div className="product-info">
                     <h3>{product.title}</h3>
-                    <div className="product-price-row">
-                      <p className="product-price">{product.price}</p>
-                      {product.unit && !product.price.toLowerCase().includes("request") && (
-                        <span className="product-unit">/ {product.unit}</span>
-                      )}
-                    </div>
+                    {product.price && (
+                      <div className="product-price-row">
+                        <p className="product-price">{product.price}</p>
+                        {product.unit && !product.price.toLowerCase().includes("request") && (
+                          <span className="product-unit">/ {product.unit}</span>
+                        )}
+                      </div>
+                    )}
                     {product.minimumOrder && <p className="product-unit product-moq">MOQ {product.minimumOrder}</p>}
                     <p className="product-vendor">By: {product.vendor}</p>
                     <p className="verified-label">Approved listing</p>
@@ -1140,12 +1142,14 @@ export default function HomeClient({
                 </div>
                 <div className="product-info">
                   <h3>{product.title}</h3>
-                  <div className="product-price-row">
-                    <p className="product-price">{product.price}</p>
-                    {product.unit && !product.price.toLowerCase().includes("request") && (
-                      <span className="product-unit">/ {product.unit}</span>
-                    )}
-                  </div>
+                  {product.price && (
+                    <div className="product-price-row">
+                      <p className="product-price">{product.price}</p>
+                      {product.unit && !product.price.toLowerCase().includes("request") && (
+                        <span className="product-unit">/ {product.unit}</span>
+                      )}
+                    </div>
+                  )}
                   {product.minimumOrder && <p className="product-unit product-moq">MOQ {product.minimumOrder}</p>}
                   <p className="product-vendor">By: {product.vendor}</p>
                   <p className="verified-label">Approved listing</p>
