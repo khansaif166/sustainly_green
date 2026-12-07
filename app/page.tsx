@@ -7,6 +7,7 @@ import {
   fetchPublishedBlogs,
 } from "@/lib/supabasePublic";
 import { getSiteUrl, SITE_NAME, SITE_DESCRIPTION } from "@/lib/site";
+import { hasPublicPrice, isPriceOnRequest, priceUnitSuffix } from "@/lib/productPricing";
 import HomeClient, {
   type BlogCard,
   type CategoryItem,
@@ -151,13 +152,6 @@ function categoryIcon(category: { id: string; name: string }, index: number) {
   return sidebarCategories[index % sidebarCategories.length]?.icon || "sun";
 }
 
-function formatMoq(moq?: number | string | null, moqUnit?: string | null) {
-  if (moq === undefined || moq === null || moq === "" || Number(moq) <= 0) {
-    return undefined;
-  }
-  return moqUnit ? `${moq} ${moqUnit}` : `${moq} Units`;
-}
-
 const getHomepageData = cache(async () => {
   let initialCategories: CategoryItem[] = sidebarCategories;
   try {
@@ -184,20 +178,16 @@ const getHomepageData = cache(async () => {
 
     if (products.length > 0) {
       const cards = products.map((product, index) => {
-        const minimumOrder = formatMoq(product.moq, (product as any).moqUnit);
+        const amount = product.price;
+        const currency = product.currency;
+        const price = amount !== undefined && hasPublicPrice(amount, product.priceType)
+          ? (currency === "INR" ? `₹${amount.toLocaleString("en-IN")}` : `${currency} ${amount.toLocaleString()}`) + priceUnitSuffix(product.priceUnit)
+          : isPriceOnRequest(product.priceType) ? "" : "Price on request";
         return {
           id: product.id,
           title: product.title || `Product ${index + 1}`,
-          price:
-            product.priceType === "Price on Request" ||
-            product.price === undefined ||
-            product.price <= 0
-              ? "Price on request"
-              : product.currency === "INR"
-                ? `₹${product.price.toLocaleString("en-IN")}`
-                : `${product.currency} ${product.price.toLocaleString()}`,
-          unit: minimumOrder ? undefined : "Unit",
-          minimumOrder,
+          price,
+          minimumOrder: product.moq && product.moq > 0 ? String(product.moq) : undefined,
           vendor: product.vendorName,
           image: product.images[0] || undefined,
           ecoVerified: product.ecoVerified,

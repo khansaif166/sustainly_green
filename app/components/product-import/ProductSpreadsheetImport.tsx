@@ -271,7 +271,7 @@ export default function ProductSpreadsheetImport({ mode }: { mode: "vendor" | "a
       </div>
       <details><summary>Columns and import rules</summary>
         <ul>
-          <li>Required: title, listing_type, category_slug, price_type. Fixed Price and Starts From also need a price.</li>
+          <li>Include title, listing_type, category_slug, price_type, and a price greater than zero.</li>
           <li>Use category slugs and matching subcategory, product type, and tag names from the catalog. Product types are optional for Product listings.</li>
           <li>Up to five optional photos: put exact filenames in image_1 through image_5. The first is the cover.</li>
           <li>Plain values only. No formulas, updates to existing products, URLs, approval fields or specification columns.</li>
@@ -326,7 +326,7 @@ export default function ProductSpreadsheetImport({ mode }: { mode: "vendor" | "a
         <thead><tr><th>Sheet row</th><th>Product</th><th>Price</th><th>Photos</th><th>Status / validation</th><th>Actions</th></tr></thead>
         <tbody>{validated.map(({ row, issues, imageNames }) => <tr key={row.id}>
           <td>{row.sheetRow}</td><td><strong>{row.fields.title || "Untitled"}</strong><small>{row.fields.listing_type} · {row.fields.category_slug}</small></td>
-          <td>{row.fields.price_type === "Price on Request" ? "On request" : `${row.fields.currency || "INR"} ${row.fields.price ?? ""}`}</td>
+          <td>{row.fields.price ? `${row.fields.currency || "INR"} ${row.fields.price}` : ""}</td>
           <td>{imageNames.length ? <><span>{imageNames.length} photo reference(s)</span><small>{imageNames.join(", ")}</small><button className={styles.textButton} disabled={locked || Boolean(editingId) || issues.length > 0} onClick={() => void editPhotos(row.id)}>Preview / crop photos</button></> : "No photos"}</td>
           <td aria-live="polite">{row.stage ? <span className={styles.pending}>{row.stage}</span> : row.outcome?.state === "created" ? <span className={styles.success}>Created</span> : row.outcome ? <><strong className={styles.error}>{row.outcome.state === "uncertain" ? "Save unconfirmed" : "Failed"}</strong><small>{row.outcome.message}</small></> : issues.length ? <ul className={styles.error}>{issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <span className={styles.success}>Ready</span>}</td>
           <td>{row.outcome?.state === "created" ? <Link href={`/${mode}/products/${row.outcome.productId}`}>View product</Link> : !hasStarted ? <button className={styles.textButton} disabled={locked || Boolean(editingId)} onClick={() => { setRows(previous => previous.filter(item => item.id !== row.id)); setConfirming(false); }}>Remove row {row.sheetRow}</button> : "—"}</td>
