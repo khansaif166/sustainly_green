@@ -51,6 +51,7 @@ export type CategoryItem = {
   slug?: string;
   name: string;
   icon: string;
+  imageUrl?: string;
 };
 
 export type ProductCard = {
@@ -890,9 +891,24 @@ export default function HomeClient({
           </div>
           <div className="category-strip">
             {previewCategories.map((category) => (
-              <Link key={category.id} href={categoryHref(category.id, category.slug)} className="category-pill-card">
-                <span className="category-pill-icon">{iconForCategory(category.icon)}</span>
-                <span>{category.name}</span>
+              <Link
+                key={category.id}
+                href={categoryHref(category.id, category.slug)}
+                className={`category-pill-card${category.imageUrl ? " has-cat-image" : ""}`}
+              >
+                {category.imageUrl ? (
+                  <div className="category-pill-media">
+                    <img
+                      src={category.imageUrl}
+                      alt={category.name}
+                      className="category-pill-img"
+                      loading="lazy"
+                    />
+                  </div>
+                ) : (
+                  <span className="category-pill-icon">{iconForCategory(category.icon)}</span>
+                )}
+                <span className="category-pill-label">{category.name}</span>
               </Link>
             ))}
           </div>
@@ -2713,19 +2729,55 @@ export default function HomeClient({
           border-radius: 16px;
           padding: 16px 10px 14px;
           text-align: center;
-          display: grid;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
           gap: 8px;
-          justify-items: center;
-          min-height: 100px;
+          min-height: 112px;
           border: 1px solid #e5ede7;
           box-shadow: 0 4px 12px rgba(18, 46, 32, 0.03);
           cursor: pointer;
+          overflow: hidden;
           transition:
             transform 180ms ease,
             border-color 180ms ease,
             background-color 180ms ease,
             box-shadow 180ms ease,
             color 180ms ease;
+        }
+
+        .category-pill-card.has-cat-image {
+          padding: 0 0 12px;
+          justify-content: flex-start;
+        }
+
+        .category-pill-media {
+          width: 100%;
+          height: 82px;
+          background: #ffffff;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 6px;
+          border-bottom: 1px solid #f0f5f1;
+          overflow: hidden;
+        }
+
+        .category-pill-img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          object-position: center;
+          transition: transform 220ms ease;
+        }
+
+        .category-pill-card:hover .category-pill-img {
+          transform: scale(1.05);
+        }
+
+        .category-pill-card.has-cat-image .category-pill-label {
+          padding: 0 8px;
         }
 
         .category-pill-card:hover {
@@ -2755,6 +2807,18 @@ export default function HomeClient({
           align-items: center;
           justify-content: center;
           transition: color 180ms ease, background-color 180ms ease, transform 180ms ease;
+        }
+
+        .category-pill-card:hover .category-pill-icon {
+          color: #fff;
+          background: #2b7a40;
+          transform: scale(1.08);
+        }
+
+        .category-pill-label {
+          font-size: 13px;
+          font-weight: 500;
+          line-height: 1.25;
         }
 
         .category-pill-card:hover .category-pill-icon {

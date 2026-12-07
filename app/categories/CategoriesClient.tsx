@@ -7,32 +7,7 @@ import Header from "../components/Header";
 import Footer from "../components/layouts/Footer";
 import { FiArrowLeft, FiGrid, FiSearch } from "react-icons/fi";
 import { HiOutlineSparkles } from "react-icons/hi2";
-import {
-  ArrowUpRight,
-  BatteryCharging,
-  Bike,
-  Boxes,
-  Building2,
-  ChartNoAxesCombined,
-  CircleGauge,
-  Droplets,
-  Factory,
-  FlaskConical,
-  HeartHandshake,
-  Leaf,
-  PackageOpen,
-  Plane,
-  Recycle,
-  ShieldCheck,
-  Shirt,
-  Sprout,
-  SunMedium,
-  TreePine,
-  Wheat,
-  Wind,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 
 export type Category = {
   id: string;
@@ -51,33 +26,6 @@ const CATEGORY_THEMES = [
   { surface: "#f7f1fb", accent: "#7c3f98", glow: "#dfc9ec" },
   { surface: "#f3f7ed", accent: "#527a22", glow: "#d2e4b7" },
 ] as const;
-
-function categoryIcon(name: string): LucideIcon {
-  const value = name.toLowerCase();
-
-  if (value.includes("solar") || value.includes("renewable")) return SunMedium;
-  if (value.includes("water")) return Droplets;
-  if (value.includes("waste") || value.includes("recycl")) return Recycle;
-  if (value.includes("packag")) return PackageOpen;
-  if (value.includes("textile") || value.includes("fashion")) return Shirt;
-  if (value.includes("mobility") || value.includes("vehicle") || value.includes("ev")) return Bike;
-  if (value.includes("energy storage") || value.includes("battery")) return BatteryCharging;
-  if (value.includes("energy efficiency")) return Zap;
-  if (value.includes("building") || value.includes("construction")) return Building2;
-  if (value.includes("agri") || value.includes("food")) return Wheat;
-  if (value.includes("chemical")) return FlaskConical;
-  if (value.includes("manufactur") || value.includes("industrial")) return Factory;
-  if (value.includes("esg") || value.includes("certif")) return ShieldCheck;
-  if (value.includes("carbon") || value.includes("climate")) return Wind;
-  if (value.includes("consult") || value.includes("audit")) return ChartNoAxesCombined;
-  if (value.includes("tourism") || value.includes("travel")) return Plane;
-  if (value.includes("family") || value.includes("care") || value.includes("health")) return HeartHandshake;
-  if (value.includes("forest") || value.includes("biodiversity")) return TreePine;
-  if (value.includes("organic")) return Sprout;
-  if (value.includes("product")) return Boxes;
-  if (value.includes("technology") || value.includes("monitor")) return CircleGauge;
-  return Leaf;
-}
 
 function categoryDescription(name: string) {
   const value = name.toLowerCase();
@@ -256,7 +204,7 @@ export default function CategoriesClient({
             border-color 220ms ease,
             box-shadow 220ms ease;
         }
-        
+
         .cat-card:hover {
           border-color: color-mix(in srgb, var(--cat-accent) 35%, white);
           transform: translateY(-6px);
@@ -270,20 +218,25 @@ export default function CategoriesClient({
 
         .cat-visual {
           width: 100%;
-          height: 128px;
+          height: 150px;
           position: relative;
           overflow: hidden;
           display: flex;
           align-items: flex-end;
-          justify-content: space-between;
-          padding: 18px;
+          justify-content: flex-end;
+          padding: 14px;
           color: var(--cat-accent);
           background:
             radial-gradient(circle at 88% 15%, var(--cat-glow) 0, transparent 36%),
             linear-gradient(145deg, var(--cat-surface), #fff);
         }
 
-        .cat-visual::after {
+        .cat-visual:has(.cat-visual-image) {
+          background: #ffffff;
+          padding: 10px;
+        }
+
+        .cat-visual:not(:has(.cat-visual-image))::after {
           content: "";
           width: 92px;
           height: 92px;
@@ -299,38 +252,16 @@ export default function CategoriesClient({
           inset: 0;
           width: 100%;
           height: 100%;
-          object-fit: cover;
+          object-fit: contain;
+          object-position: center;
+          opacity: 1;
+          filter: none;
+          backdrop-filter: none;
           transition: transform 350ms ease;
         }
 
-        .cat-visual-shade {
-          position: absolute;
-          inset: 0;
-          background: linear-gradient(180deg, rgba(7, 24, 14, 0.05), rgba(7, 24, 14, 0.62));
-        }
-        
         .cat-card:hover .cat-visual-image {
-          transform: scale(1.06);
-        }
-
-        .cat-icon-box {
-          width: 54px;
-          height: 54px;
-          position: relative;
-          z-index: 1;
-          display: grid;
-          place-items: center;
-          border: 1px solid rgba(255, 255, 255, 0.78);
-          border-radius: 16px;
-          color: var(--cat-accent);
-          background: rgba(255, 255, 255, 0.88);
-          box-shadow: 0 10px 26px rgba(18, 46, 32, 0.12);
-          backdrop-filter: blur(10px);
-          transition: transform 220ms ease;
-        }
-
-        .cat-card:hover .cat-icon-box {
-          transform: translateY(-3px) rotate(-3deg);
+          transform: scale(1.03);
         }
 
         .cat-index {
@@ -343,7 +274,11 @@ export default function CategoriesClient({
         }
 
         .cat-card:has(.cat-visual-image) .cat-index {
-          color: rgba(255, 255, 255, 0.88);
+          background: rgba(255, 255, 255, 0.92);
+          color: #14271d;
+          padding: 3px 8px;
+          border-radius: 999px;
+          border: 1px solid rgba(0, 0, 0, 0.08);
         }
 
         .cat-copy {
@@ -501,7 +436,6 @@ export default function CategoriesClient({
           ) : (
             <div className="cats-grid">
               {displayList.map((category: any, index) => {
-                const CategoryIcon = categoryIcon(category.name);
                 const theme = CATEGORY_THEMES[index % CATEGORY_THEMES.length];
                 const cardStyle = {
                   "--cat-surface": theme.surface,
@@ -522,18 +456,12 @@ export default function CategoriesClient({
                   >
                     <div className="cat-visual">
                       {category.imageUrl && (
-                        <>
-                          <img
-                            src={category.imageUrl}
-                            alt=""
-                            className="cat-visual-image"
-                          />
-                          <span className="cat-visual-shade" />
-                        </>
+                        <img
+                          src={category.imageUrl}
+                          alt={category.name}
+                          className="cat-visual-image"
+                        />
                       )}
-                      <span className="cat-icon-box">
-                        <CategoryIcon size={27} strokeWidth={1.8} />
-                      </span>
                       <span className="cat-index">
                         {String(index + 1).padStart(2, "0")}
                       </span>
