@@ -45,7 +45,7 @@ export default function SustainabilityFields({ fields, onChange, claimStatus, on
   const selected = (key: RichFieldKey) => Array.isArray(fields[key]) ? fields[key] as string[] : [];
   return <div className={`${styles.companyForm} ${styles.sustainabilityForm}`}>
     <div className={styles.companyProfileHeader}>
-      <span className={styles.adminProfileIcon}><Leaf size={21} aria-hidden="true" /></span>
+      <span className={styles.profileIcon}><Leaf size={21} aria-hidden="true" /></span>
       <div className={styles.companyIntro}>
         <h3>Sustainability</h3>
         <p>Manage the company’s sustainability practices and buyer preferences.</p>

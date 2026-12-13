@@ -77,7 +77,7 @@ export default function ProductsSourcingFields({ fields, categories, catalog, on
   const sourcingVisible = fields.publishProcurement === true;
   return <div className={`${styles.companyForm} ${styles.productsSourcingForm}`}>
     <div className={styles.companyProfileHeader}>
-      <span className={styles.adminProfileIcon}><Package size={21} aria-hidden="true" /></span>
+      <span className={styles.profileIcon}><Package size={21} aria-hidden="true" /></span>
       <div className={styles.companyIntro}>
         <h3>Products and sourcing</h3>
         <p>Manage what the company sells and what it needs from suppliers.</p>

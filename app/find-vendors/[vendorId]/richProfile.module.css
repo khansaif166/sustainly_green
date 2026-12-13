@@ -222,6 +222,10 @@
 .listingDescription { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .catalogResults { display: grid; gap: 12px; }
 .awardsGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.awardCard { --award-padding: 14px; --award-gap: 12px; }
+@supports (grid-template-rows: subgrid) {
+  .awardCard { grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; }
+}
 .awardArtwork {
   position: relative;
   display: flex;
@@ -237,14 +241,14 @@
 .awardPlaceholder { color: var(--green); }
 .awardArtworkAction { position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; color: var(--green); background: var(--paper); }
 .awardArtwork:is(:hover, :focus-visible) .awardArtworkAction { color: white; background: var(--green); }
-.awardBody { display: grid; justify-items: start; gap: 12px; padding: 14px; }
-.awardIdentity { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-.awardTitle { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.awardTitle h3 { font-size: .9375rem; font-weight: 680; line-height: 1.35; }
-.awardYear { padding: 2px 7px; border-radius: 999px; color: var(--green); background: var(--mint); font-size: .75rem; font-weight: 680; }
-.awardIdentity .awardIssuer { margin-top: 3px; color: var(--muted); font-size: .8125rem; }
+.awardTitle { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: var(--award-padding) var(--award-padding) 0; }
+.awardTitle h3 { min-width: 0; font-size: .9375rem; font-weight: 680; line-height: 1.35; }
+.awardYear { flex: none; padding: 2px 7px; border-radius: 999px; color: var(--green); background: var(--mint); font-size: .75rem; font-weight: 680; white-space: nowrap; }
+.awardBody { display: flex; flex-direction: column; align-items: flex-start; gap: var(--award-gap); padding: 4px var(--award-padding) var(--award-padding); }
+.awardDetails { max-width: 100%; }
+.awardIssuer { color: var(--muted); font-size: .8125rem; }
 .awardDescription { font-size: .875rem; line-height: 1.55; white-space: pre-wrap; }
-.page .awardProof { min-height: 44px; padding: 7px 10px; font-size: .8125rem; }
+.page .awardProof { margin-block-start: auto; min-height: 44px; padding: 7px 10px; font-size: .8125rem; }
 .newsHeading { align-items: center; }
 .newsHeading h2 { font-weight: 680; }
 .page .newsToggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
@@ -590,8 +594,41 @@
 .partnerLogo { display: flex; align-items: center; justify-content: center; height: 82px; padding: 12px 14px; }
 .partnerLogo img { display: block; width: 100%; height: 100%; max-width: 144px; object-fit: contain; }
 .partnerName { display: grid; align-content: center; min-height: 42px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--soft); color: var(--ink); font-size: .8125rem; font-weight: 650; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
-.related { padding-left: 20px; }
-.related a, .file { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.membershipList {
+  --membership-gap: 8px;
+  display: flex;
+  min-width: 0;
+  gap: var(--membership-gap);
+  padding: 0 0 4px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  list-style: none;
+  container: memberships / inline-size;
+}
+.membershipCard {
+  flex: 1 0 max(min(17rem, 94%), calc((100% - var(--membership-gap)) / 2));
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  scroll-snap-align: start;
+}
+.membershipName { font-size: .9375rem; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.page .membershipProof { grid-column: 3; grid-row: 1; min-height: 44px; padding: 6px 10px; font-size: .8125rem; white-space: nowrap; }
+.membershipProof svg { flex: none; }
+@container memberships (max-width: 360px) {
+  .membershipCard { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-inline: 8px; }
+  .membershipCard > .credentialIcon { display: none; }
+  .page .membershipProof { grid-column: 2; }
+}
+.file { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .sidebarCard, .quotePanel { padding: 18px; gap: 9px; }
 .quotePanel { border-top: 3px solid var(--accent); background: linear-gradient(165deg, var(--mint), var(--paper) 42%); }
 .page .quoteSignIn { min-height: 44px; }
@@ -843,7 +880,7 @@
   .awardsGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr)); }
   .newsGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
   .awardArtwork { height: clamp(114px, 15vw, 150px); }
-  .awardBody { gap: 8px; padding: 10px; }
+  .awardCard { --award-padding: 10px; --award-gap: 8px; }
   .listingCopy, .newsCardCopy { gap: 4px; padding: 10px; }
   .listingCopy strong, .newsCardCopy strong, .awardTitle h3 { font-size: .875rem; }
   .credentialCarousel { gap: 10px; }

@@ -15,23 +15,25 @@ URL.revokeObjectURL = url => { window.revoked.push(url); window.nativeRevokeURL(
 window.start = async (options = {}) => {
   window.options = options;
   window.calls = []; window.created = []; window.revoked = [];
-  window.failSave = false; window.failRefresh = false; window.previewFailure = Boolean(options.previewFailure);
+  window.failSave = false; window.failRefresh = false; window.conflict = false; window.previewFailure = Boolean(options.previewFailure);
   window.version = 1;
   window.profile = {
     active: options.active ?? true, approved: options.approved ?? true, editable: options.editable ?? true,
     revision: 0, content: { fields: {}, categories: [], socialLinks: [], certificates: [], awards: [], memberships: [], news: [] },
     media: options.existing ? [{...cover}] : [],
-    ads: options.banner ? [{ id: 'banner', kind: 'banner', vendorEnabled: true, adminEnabled: true, deleted: false, title: 'Banner' }] : [],
+    ads: options.banner ? [{ id: 'banner', kind: 'banner', vendorEnabled: true, adminEnabled: !options.blocked, deleted: false, title: 'Banner', sortOrder: 1 }] : [],
     href: '/find-vendors/test-company'
   };
+  if (options.prefill) {
+    window.profile.draftContent = {
+      ...window.profile.content,
+      fields: { brandName: 'Example Packaging', about: 'We make reusable packaging.' },
+      basicPrefillReviewed: true,
+    };
+  }
   root.render(<RichProfileEditor key={++serial} adminVendorId={options.admin === false ? undefined : "10000000-0000-4000-8000-000000000001"} />);
   await window.pause(); await window.pause();
-  if (options.admin === false) {
-    const details = [...document.querySelectorAll('details')].find(el => el.querySelector(':scope > summary')?.textContent === 'Photos, videos and documents');
-    details.open = true;
-  } else {
-    window.click('Media'); await window.pause(); window.click('Photos and logos');
-  }
+  window.click('Media'); await window.pause(); window.click('Photos and logos');
   await window.pause();
 };
 window.fetch = async (url, init = {}) => {
@@ -44,9 +46,16 @@ window.fetch = async (url, init = {}) => {
     window.calls.push(data);
     await new Promise(r => setTimeout(r, window.options.delay ?? 30));
     if (window.failSave) return Response.json({ error: { message: 'Simulated upload failure' } }, { status: 503 });
+    if (window.conflict && data.action === 'content') {
+      return Response.json({ error: { message: 'This profile was updated in another session. Reload before saving.' } }, { status: 409 });
+    }
     if (data.action === 'delete_media') window.profile.media = window.profile.media.filter(item => item.id !== data.id);
     else if (data.action === 'add_media' || data.action === 'replace_cover') {
       window.profile.media = [{...cover, title: data.title, fileVersion: String(++window.version)}];
+    } else if (data.action === 'content') {
+      window.profile.content = data.content;
+      window.profile.revision += 1;
+      if (data.content.basicPrefillReviewed) delete window.profile.draftContent;
     }
     return Response.json({id});
   }
@@ -84,7 +93,25 @@ window.submitCover = async () => {
   await window.waitFor(() => form.getAttribute('aria-busy') === 'false', 'Cover save did not finish');
 };
 window.change = (input, value) => {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set.call(input,value);
   input.dispatchEvent(new Event('input',{bubbles:true}));
+};
+window.field = (section, label) => [...document.querySelectorAll(`[data-editor-section="${section}"] label`)]
+  .find(element => element.firstChild?.textContent?.trim() === label)?.querySelector('input, textarea');
+window.prepareProfileDrafts = async () => {
+  await window.start({ admin: false });
+  window.click('Details');
+  await window.pause();
+  window.change(window.field('company', 'Display / brand name'), 'Draft brand');
+  window.click('Media');
+  await window.pause();
+  window.click('Credentials');
+  await window.pause();
+  document.querySelector('[aria-label="Credential categories"] button[id$="-memberships"]').click();
+  await window.pause();
+  window.click('Add membership');
+  await window.pause();
+  window.change(window.field('credentials', 'Association or membership'), 'Draft association');
+  await window.pause();
 };
 window.ready = true;

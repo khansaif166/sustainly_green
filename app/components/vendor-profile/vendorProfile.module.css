@@ -60,6 +60,8 @@
 }
 
 .hero .backButton { justify-self: end; }
+.onboardingAction { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.onboardingAction svg { flex: none; }
 
 .identity, .companyTitle, .metadata, .metadata span {
   display: flex;
@@ -195,6 +197,11 @@
 
 .toolbar { justify-content: space-between; }
 .toolbar h2, .empty h1 { margin: 0; font-size: 1.25rem; font-weight: 740; }
+.logoPicker { position: relative; }
+.logoPicker:focus-within { outline: 2px solid #297554; outline-offset: 3px; }
+.logoPicker:has(:disabled) { opacity: .65; cursor: default; }
+.selectedLogo { display: flex; align-items: center; gap: 10px; font-size: .875rem; overflow-wrap: anywhere; }
+.selectedLogo img { flex: none; width: 34px; height: 34px; object-fit: contain; border: 1px solid #dce7df; border-radius: 6px; }
 
 .columns {
   display: grid;

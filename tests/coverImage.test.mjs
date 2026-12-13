@@ -17,13 +17,17 @@ const otherVendorId = "10000000-0000-4000-8000-000000000003";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=", "base64");
 
 // Run actual routes/auth/storage code against an isolated HTTP fixture.
-function fixture({ active = true, approved = true, rpcError, refreshFailure = false, uploadFailure = false, cleanupFailure = false, transientUploadFailures = 0, uploadCommittedThenThrows = false, verificationFailures = 0, wrongStoredObject = false, uploadTimeout = false, uploadStatus = 503 } = {}) {
+function fixture({
+  active = true, approved = true, rpcError, refreshFailure = false, uploadFailure = false, cleanupFailure = false,
+  transientUploadFailures = 0, uploadCommittedThenThrows = false, verificationFailures = 0, wrongStoredObject = false,
+  uploadTimeout = false, uploadStatus = 503, vendorRecord = {}, initialContent = {}, categories = [], subcategories = [],
+} = {}) {
   const calls = [];
   const cache = new Map();
   const objects = new Map([[`${vendorId}/original`, png]]);
   let uploadAttempts = 0;
   let verificationAttempts = 0;
-  let content = {};
+  let content = initialContent;
   let revision = 0;
   let current = { id: mediaId, vendor_id: vendorId, purpose: "cover", title: "Original cover", storage_path: `${vendorId}/original`, mime_type: "image/png", source_url: null };
   const context = vm.createContext({
@@ -45,14 +49,16 @@ function fixture({ active = true, approved = true, rpcError, refreshFailure = fa
         return Response.json([{ id: role === "OTHER" ? "profile-other" : "profile-1", role: role === "OTHER" ? "VENDOR" : role, vendor_approved: true }]);
       }
       if (url.pathname === "/rest/v1/buyers") return Response.json([]);
-      if (url.pathname === "/rest/v1/vendors") return Response.json([{ id: url.searchParams.get("profile_id")?.includes("profile-other") ? otherVendorId : vendorId, approved, slug: "test-vendor" }]);
+      if (url.pathname === "/rest/v1/vendors") return Response.json([{ id: url.searchParams.get("profile_id")?.includes("profile-other") ? otherVendorId : vendorId, approved, slug: "test-vendor", ...vendorRecord }]);
       if (url.pathname === "/rest/v1/vendor_rich_profiles") {
         if (url.searchParams.has("active") && (!active || !approved)) return Response.json([]);
         return Response.json([{ active, content, revision }]);
       }
       if (url.pathname === "/rest/v1/vendor_rich_media") return Response.json(current && ["id", "vendor_id", "storage_path", "purpose", "news_record_only"].every(key =>
         !url.searchParams.has(key) || String(current[key]) === url.searchParams.get(key).slice(3)) ? [current] : []);
-      if (["/rest/v1/vendor_rich_ads", "/rest/v1/categories", "/rest/v1/subcategories", "/rest/v1/certifying_bodies"].includes(url.pathname)) return Response.json([]);
+      if (url.pathname === "/rest/v1/categories") return Response.json(categories);
+      if (url.pathname === "/rest/v1/subcategories") return Response.json(subcategories);
+      if (["/rest/v1/vendor_rich_ads", "/rest/v1/certifying_bodies"].includes(url.pathname)) return Response.json([]);
       if (url.pathname === "/rest/v1/rpc/write_vendor_rich_profile" || url.pathname === "/rest/v1/rpc/add_vendor_rich_news_image") {
         if (rpcError === "transport") throw new Error("Connection lost after commit");
         if (rpcError && rpcError !== "committed") return Response.json({ message: "Cover changed in another session.", code: "P0002" }, { status: 400 });
@@ -117,6 +123,71 @@ function upload({ role = "ADMIN", action = "add_media", purpose = "cover", id, f
 const context = { params: Promise.resolve({ id: vendorId }) };
 const adminRoute = f => f.load("app/api/admin/vendors/[id]/rich-profile/route.ts");
 const storageCalls = f => f.calls.filter(call => call.url.pathname.startsWith("/storage/v1/"));
+
+const vendorRichProfileUrl = "https://app.test/api/vendor/rich-profile";
+const vendorHeaders = { Authorization: "Bearer VENDOR" };
+
+test("the vendor Rich Profile API prefills an unsaved draft and respects cleared suggestions after saving", async () => {
+  const categoryId = "10000000-0000-4000-8000-000000000005";
+  const subcategoryId = "10000000-0000-4000-8000-000000000006";
+  const f = fixture({
+    vendorRecord: {
+      company_name: "Example Packaging",
+      short_description: "We make reusable packaging.",
+      primary_category: "Packaging",
+      sub_categories: ["Boxes"],
+      business_email: "supplier@example.test",
+      public_contact: { website: "https://example.test" },
+    },
+    categories: [{ id: categoryId, name: "Packaging" }],
+    subcategories: [{ id: subcategoryId, name: "Boxes", category_id: categoryId }],
+  });
+  const route = f.load("app/api/vendor/rich-profile/route.ts");
+  const read = async () => {
+    const response = await route.GET(new Request(vendorRichProfileUrl, { headers: vendorHeaders }));
+    assert.equal(response.status, 200);
+    return (await response.json()).profile;
+  };
+
+  const original = await read();
+  assert.equal(original.editable, true);
+  assert.deepEqual(original.content.fields, {});
+  assert.equal(original.draftContent.fields.brandName, "Example Packaging");
+  assert.equal(original.draftContent.fields.about, "We make reusable packaging.");
+  assert.equal(original.draftContent.fields.website, "https://example.test/");
+  assert.equal(original.draftContent.fields.email, "supplier@example.test");
+  assert.deepEqual(original.draftContent.categories, [{ categoryId, subcategoryId }]);
+  assert(f.calls.every(call => call.method === "GET"));
+  assert.equal(f.calls.filter(call => call.url.pathname === "/rest/v1/categories").length, 1);
+
+  original.draftContent.fields.email = "";
+  const saved = await route.PATCH(new Request(vendorRichProfileUrl, {
+    method: "PATCH",
+    headers: { ...vendorHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "content", revision: original.revision, content: original.draftContent }),
+  }));
+  assert.equal(saved.status, 200);
+
+  const reviewed = await read();
+  assert.equal(reviewed.content.fields.brandName, "Example Packaging");
+  assert.equal(reviewed.content.fields.email, undefined);
+  assert.equal(reviewed.draftContent, undefined);
+});
+
+test("an inactive vendor sees suggested fields alongside existing Rich Profile values", async () => {
+  const f = fixture({
+    active: false,
+    vendorRecord: { company_name: "Basic Company", short_description: "An existing description." },
+    initialContent: { fields: { brandName: "Saved Rich brand" }, memberships: [{ name: "Trade group", proofUrl: "" }] },
+  });
+  const route = f.load("app/api/vendor/rich-profile/route.ts");
+  const response = await route.GET(new Request(vendorRichProfileUrl, { headers: vendorHeaders }));
+  assert.equal(response.status, 200);
+  const { profile } = await response.json();
+  assert.equal(profile.editable, false);
+  assert.deepEqual(profile.draftContent.fields, { brandName: "Saved Rich brand", about: "An existing description." });
+  assert.deepEqual(profile.draftContent.memberships, profile.content.memberships);
+});
 
 const newsUpdate = {
   id: "10000000-0000-4000-8000-000000000004", headline: "Company update",

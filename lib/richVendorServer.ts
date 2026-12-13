@@ -127,11 +127,10 @@ export async function getEditorActor(request: Request, requestedId?: string) {
 
 type EditorActor = Awaited<ReturnType<typeof getEditorActor>>;
 
-export async function loadRichEditor({ actor, vendorId }: EditorActor, catalog?: Promise<CatalogOptions>): Promise<EditorData> {
-  const prefill = actor.role === "ADMIN" && catalog;
+export async function loadRichEditor({ actor, vendorId }: EditorActor, catalog: Promise<CatalogOptions>): Promise<EditorData> {
   const [[vendor], profile, media, ads] = await Promise.all([
     findRows<Pick<VendorRow, "id" | "slug" | "approved"> & RichPrefillSource>("vendors", {
-      id: `eq.${vendorId}`, select: prefill ? `id,slug,approved,${richPrefillColumns}` : "id,slug,approved", limit: "1",
+      id: `eq.${vendorId}`, select: `id,slug,approved,${richPrefillColumns}`, limit: "1",
     }),
     loadProfile(vendorId), loadMedia(vendorId), loadAds(vendorId, { admin: actor.role === "ADMIN" }),
   ]);
@@ -152,7 +151,7 @@ export async function loadRichEditor({ actor, vendorId }: EditorActor, catalog?:
     editable: actor.role === "ADMIN" || Boolean(profile?.active && vendor.approved && actor.profile.vendor_approved),
     revision: profile?.revision ?? 0,
     content,
-    draftContent: prefill ? prefillRichContent(content, vendor, await prefill) : undefined,
+    draftContent: prefillRichContent(content, vendor, await catalog),
     href: vendorHref(vendor.id, vendor.slug),
     media: media.map(row => ({
       id: row.id, purpose: row.purpose, title: row.title, sourceUrl: row.source_url, mimeType: row.mime_type,

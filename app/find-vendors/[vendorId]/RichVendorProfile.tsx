@@ -173,12 +173,12 @@ function AwardCard({ name, description, issuer, year, imageUrl, proofUrl }: {
       <img src={imageUrl} alt="" loading="lazy" decoding="async" />
       <span className={styles.awardArtworkAction}><ArrowUpRight size={16} aria-hidden="true" /></span>
     </a> : <div className={`${styles.awardArtwork} ${styles.awardPlaceholder}`} aria-hidden="true"><Trophy size={30} /></div>}
+    <div className={styles.awardTitle}>
+      <h3>{name}</h3>
+      {year && <span className={styles.awardYear}>{year}</span>}
+    </div>
     <div className={styles.awardBody}>
-      <div className={styles.awardIdentity}>
-        <div className={styles.awardTitle}>
-          <h3>{name}</h3>
-          {year && <span className={styles.awardYear}>{year}</span>}
-        </div>
+      <div className={styles.awardDetails}>
         {issuer && <p className={styles.awardIssuer}>{issuer}</p>}
         {description && <p className={styles.awardDescription}>{description}</p>}
       </div>
@@ -370,11 +370,25 @@ export default function RichVendorProfile({ profile, products, services }: {
             <ProfileVideos introduction={introduction} products={productVideos} />
             <Credentials profile={profile} />
             <Awards profile={profile} id={hasCertificates ? undefined : "credentials"} />
-            {hasMemberships && <Panel id={hasCertificates || hasAwards ? undefined : "credentials"} title="Trade associations and memberships"><ul className={styles.related}>
-              {profile.memberships.map((item, index) => <li key={`${item.name}-${index}`}>
-                {safeWebUrl(item.proofUrl) ? <a href={item.proofUrl} target="_blank" rel="noreferrer">{item.name}</a> : item.name}
-              </li>)}
-            </ul></Panel>}
+            {hasMemberships && <section id={hasCertificates || hasAwards ? undefined : "credentials"} className={styles.panel} aria-labelledby="memberships-title">
+              <div className={styles.iconHeading}>
+                <span className={styles.iconTile}><Handshake size={17} aria-hidden="true" /></span>
+                <h2 id="memberships-title">Trade associations and memberships</h2>
+              </div>
+              <ul className={styles.membershipList} role="list" tabIndex={profile.memberships.length > 1 ? 0 : undefined} aria-labelledby="memberships-title">
+                {profile.memberships.map((item, index) => {
+                  const proofUrl = safeWebUrl(item.proofUrl);
+                  return <li key={`${item.name}-${index}`} className={styles.membershipCard}>
+                    <span className={styles.credentialIcon}><Building2 size={18} aria-hidden="true" /></span>
+                    <span className={styles.membershipName}>{item.name}</span>
+                    {proofUrl && <a className={`${styles.button} ${styles.membershipProof}`} href={proofUrl} target="_blank" rel="noreferrer"
+                      aria-label={`View proof of membership in ${item.name} (opens in a new tab)`}>
+                      View proof <ArrowUpRight size={15} aria-hidden="true" />
+                    </a>}
+                  </li>;
+                })}
+              </ul>
+            </section>}
             {profile.caseStudies && <Panel title="Project case studies"><div className={styles.caseStudy}><p className={styles.prose}>{profile.caseStudies}</p></div></Panel>}
             {partners.length > 0 && <section className={styles.panel} aria-labelledby="partners-title">
               <div className={styles.iconHeading}>
