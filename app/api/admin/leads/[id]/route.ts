@@ -7,6 +7,8 @@ import {
 } from "@/lib/supabaseServer";
 import { adminRfqStatus } from "@/lib/rfqLabels";
 import { productHref, vendorHref } from "@/lib/slug";
+import { pipelineStage } from "@/lib/rfqPipeline";
+import { hasQuote, loadNotes, loadTrackingFor, mapNote, mapTracking } from "@/lib/rfqTrackingServer";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -72,6 +74,8 @@ export async function GET(
     if (!row) return apiError("RFQ not found.", 404);
 
     const company = row.buyer?.company_info || {};
+    const [trackingResult, notesResult] = await Promise.all([loadTrackingFor([row.id]), loadNotes(row.id)]);
+    const trackingRow = trackingResult.byId.get(row.id);
     const response = row.vendor_response || {};
 
     return apiOk({
@@ -124,6 +128,16 @@ export async function GET(
             }
           : null,
         contactShared: row.contact_shared,
+        stage: pipelineStage({
+          vendorId: row.vendor_id,
+          dbStatus: row.status,
+          hasQuote: hasQuote(row.vendor_response),
+          outcome: trackingRow?.outcome,
+        }),
+        hasQuote: hasQuote(row.vendor_response),
+        trackingAvailable: trackingResult.available && notesResult.available,
+        tracking: mapTracking(trackingRow),
+        notes: notesResult.notes.map(mapNote),
       },
     });
   } catch (error) {
