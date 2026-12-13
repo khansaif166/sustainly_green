@@ -1,5 +1,5 @@
 import { apiError, apiOk } from "@/lib/apiResponse";
-import type { MoqUnit } from "@/lib/productMoq";
+import { isPriceOnRequest, readPriceUnit, type PriceUnit } from "@/lib/productPricing";
 import {
   requireRole,
   supabaseServiceFetch,
@@ -14,10 +14,11 @@ type ProductRow = {
   title: string;
   description: string | null;
   category_id: string | null;
+  price_type: string | null;
   price: number | string | null;
   currency: string;
   moq: number | string | null;
-  moq_unit: MoqUnit | null;
+  price_unit: PriceUnit | null;
   in_stock: boolean;
   product_images: Array<{ url: string | null; sort_order: number | null }> | null;
 };
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
     const search = searchParams.get("q") || "";
 
     const params = new URLSearchParams({
-      select: "id,vendor_id,vendor_name,title,description,category_id,price,currency,moq,moq_unit,in_stock,product_images(url,sort_order)",
+      select: "id,vendor_id,vendor_name,title,description,category_id,price_type,price,price_unit,currency,moq,in_stock,product_images(url,sort_order)",
       approved: "eq.true",
       in_stock: "eq.true",
       order: "created_at.desc",
@@ -57,10 +58,11 @@ export async function GET(request: Request) {
         title: r.title,
         description: r.description || "",
         categoryId: r.category_id || "",
-        price: r.price ?? null,
+        priceType: r.price_type,
+        price: isPriceOnRequest(r.price_type) ? null : r.price ?? null,
+        priceUnit: readPriceUnit(r.price_unit),
         currency: r.currency || "INR",
         moq: r.moq ?? null,
-        moqUnit: r.moq_unit ?? null,
         inStock: r.in_stock,
         imageUrl:
           r.product_images

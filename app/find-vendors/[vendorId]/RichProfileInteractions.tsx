@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { hasPublicPrice, isPriceOnRequest, priceUnitSuffix } from "@/lib/productPricing";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Building2, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Image as ImageIcon, LayoutGrid, LoaderCircle, Megaphone, Newspaper, Package, Phone, Play, Send, Share2, ShieldCheck, Video as VideoIcon, Wrench, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -364,16 +365,16 @@ function ListingCards({ items }: { items: PublicProduct[] }) {
   return <div className={styles.productGrid}>
     {items.map(item => {
       const image = safeWebUrl(item.images[0]);
-      const price = item.priceType === "Price on Request" || item.price == null
-        ? "Price on request"
-        : `${item.priceType === "Starts From" ? "From " : ""}${item.currency} ${item.price.toLocaleString("en-IN")}`;
+      const price = item.price !== undefined && hasPublicPrice(item.price, item.priceType)
+        ? `${item.priceType === "Starts From" ? "From " : ""}${item.currency} ${item.price.toLocaleString("en-IN")}${priceUnitSuffix(item.priceUnit)}`
+        : isPriceOnRequest(item.priceType) ? "" : "Price on request";
       return <Link key={item.id} className={styles.listingCard} href={productHref(item.id, item.title)}>
         {image && <img src={image} alt="" loading="lazy" />}
         <div className={styles.listingCopy}>
           <strong>{item.title}</strong>
           {item.categoryName && <span>{item.categoryName}</span>}
           {item.description && <span className={styles.listingDescription}>{item.description}</span>}
-          <span className={styles.listingPrice}>{price}</span>
+          {price && <span className={styles.listingPrice}>{price}</span>}
         </div>
       </Link>;
     })}

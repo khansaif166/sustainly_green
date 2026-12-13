@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { csvCell, importCsv, matchImportImages, validateImportFields, type ImportCatalog, type ImportFields, type ImportReceipt } from "../lib/productImport";
 import { parseProductSpreadsheet, productImportWorkbook } from "../lib/productImportSpreadsheet";
 import { executeImportRow, runImportQueue, type ImportWorkflow } from "../lib/productImportWorkflow";
+import { listingPriceText, productPricingPayload } from "../lib/productPricing";
 import { resolveBrowseTaxonomy } from "../lib/productTaxonomy";
 
 const catalog: ImportCatalog = {
@@ -51,10 +52,27 @@ test("browse hierarchy resolves valid filters and rejects mismatched URL paths",
 
 test("required fields and price rules reject incomplete rows", () => {
   for (const field of ["title", "listing_type", "category_slug", "price_type", "price"] as const) assert(validate({ [field]: "" }).issues.some(issue => issue.field === field));
-  for (const price of ["-1", "NaN", "₹300", "1,000", "1.234", "1e4", "1000000000000"]) assert(validate({ price }).issues.some(issue => issue.field === "price"));
-  assert.equal(validate({ price: "0" }).issues.length, 0);
-  assert.equal(validate({ price_type: "Price on Request", price: "" }).issues.length, 0);
+  for (const price of ["0", "-1", "NaN", "₹300", "1,000", "1.234", "1e4", "1000000000000"]) assert(validate({ price }).issues.some(issue => issue.field === "price"));
+  assert(validate({ price_type: "Price on Request", price: "50" }).issues.some(issue => issue.field === "price_type"));
   assert.equal(validate({ listing_type: "Service", price_type: "Starts From", price: "25.50" }).issues.length, 0);
+});
+
+test("existing quote-only listings keep their pricing on an unrelated edit", () => {
+  const existing = { price_type: "Price on Request", price: 500 };
+  assert.deepEqual(productPricingPayload({ priceUnit: "kilogram", moq: "" }, existing), { price_unit: "kilogram" });
+  assert.throws(() => productPricingPayload({ priceType: "Fixed Price" }, existing), /price greater than zero/);
+  assert.deepEqual(productPricingPayload({ priceType: "Fixed Price", price: "500", priceUnit: null }, existing), {
+    price_type: "Fixed Price",
+    price: 500,
+    price_unit: null,
+  });
+});
+
+test("pricing units are shown only with visible prices", () => {
+  const product = { price: 500, currency: "INR", priceUnit: "kilogram" } as const;
+  assert.equal(listingPriceText({ ...product, priceType: "Fixed Price" }), "INR 500 per kilogram");
+  assert.equal(listingPriceText({ ...product, priceType: "Fixed Price", priceUnit: null }), "INR 500");
+  assert.equal(listingPriceText({ ...product, priceType: "Price on Request" }, "Contact for pricing"), "");
 });
 
 test("category/subcategory/tag validation prevents mismatches and ambiguity", () => {
@@ -99,7 +117,7 @@ test("CSV rejects unknown/duplicate headers, missing columns and empty sheets", 
 });
 
 test("XLSX formulas are flagged even with cached values and leading blank rows", () => {
-  const sheet = XLSX.utils.aoa_to_sheet([[], [], ["title", "listing_type", "category_slug", "price_type"], ["Bottle", "Product", "packaging", "Price on Request"]]);
+  const sheet = XLSX.utils.aoa_to_sheet([[], [], ["title", "listing_type", "category_slug", "price_type", "price"], ["Bottle", "Product", "packaging", "Fixed Price", "350"]]);
   sheet.A4 = { t: "s", v: "Cached", f: 'CONCAT("Bot","tle")' };
   const [row] = parseProductSpreadsheet(workbookBuffer(sheet), "products.xlsx");
   assert.equal(row.sheetRow, 4);
@@ -114,7 +132,9 @@ test("100 nonempty rows are allowed; 101 are rejected without silent truncation"
 
 test("templates round-trip and error exports neutralize spreadsheet formulas", () => {
   const workbook = productImportWorkbook(catalog);
-  assert.equal(parseProductSpreadsheet(workbook.data, "template.xlsx").length, 2);
+  const rows = parseProductSpreadsheet(workbook.data, "template.xlsx");
+  assert.equal(rows.length, 2);
+  for (const row of rows) assert.deepEqual(validateImportFields(row.fields, catalog).issues, []);
   assert.equal(parseProductSpreadsheet(csvBuffer(importCsv([fields], ["Correct photo"])), "failed.csv").length, 1);
   assert.equal(csvCell('=HYPERLINK("bad")'), '"\'=HYPERLINK(""bad"")"');
 });

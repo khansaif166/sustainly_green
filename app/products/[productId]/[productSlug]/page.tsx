@@ -1,3 +1,4 @@
+import { hasPublicPrice } from "@/lib/productPricing";
 import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -110,11 +111,7 @@ function productStructuredData(
   // Product markup at all rather than an invalid one.
   // Must match hasPublicPrice in ProductDetailClient: if the page hides the
   // price, the markup must not advertise one (Google flags the mismatch).
-  const hasPrice =
-    typeof product.price === "number" &&
-    product.price > 0 &&
-    product.priceType !== "Price on Request";
-  if (!hasPrice) return null;
+  if (!hasPublicPrice(product.price, product.priceType)) return null;
 
   return {
     "@type": "Product",

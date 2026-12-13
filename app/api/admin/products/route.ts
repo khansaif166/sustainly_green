@@ -1,5 +1,5 @@
 import { apiError, apiOk } from "@/lib/apiResponse";
-import { MoqValidationError } from "@/lib/productMoq";
+import { ProductPricingError, readPriceUnit } from "@/lib/productPricing";
 import { ProductSpecificationValidationError } from "@/lib/productSpecifications";
 import { ProductTypeValidationError, validateProductTypeSelection } from "@/lib/productTypeValidation";
 import {
@@ -137,7 +137,10 @@ export async function POST(request: Request) {
       replaceTags(product.id, body.sustainabilityTagIds),
     ]);
 
-    return apiOk({ ok: true, product: { ...product, moqUnit: product.moq_unit ?? null } }, 201);
+    const createdProduct = { ...product, priceUnit: readPriceUnit(product.price_unit) };
+    // The raw insert response may still carry the retiring column during rollout.
+    Reflect.deleteProperty(createdProduct, "moq_unit");
+    return apiOk({ ok: true, product: createdProduct }, 201);
   } catch (error) {
     const authError = toAuthError(error);
     if (authError) return apiError(authError.message, authError.status);
@@ -145,7 +148,8 @@ export async function POST(request: Request) {
     if (configError) return apiError(configError.message, configError.status);
     if (error instanceof ProductSpecificationValidationError) return apiError(error.message, 400, { issues: error.issues });
     if (error instanceof ProductTypeValidationError) return apiError(error.message, 400);
-    if (error instanceof MoqValidationError) return apiError(error.message, 400);
+    if (error instanceof ProductPricingError) return apiError(error.message, 400);
+    if (error instanceof SupabaseHttpError && error.code === "22023") return apiError(error.message, 400);
     if (error instanceof SupabaseHttpError && error.code === "23514") return apiError("Product type no longer matches this listing. Choose an active type and retry.", 400);
     if (error instanceof Error && error.message === "Listing title is required.") {
       return apiError(error.message, 400);

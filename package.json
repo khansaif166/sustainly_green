@@ -11,6 +11,7 @@
     "test:product-images": "node scripts/test-product-images.mjs",
     "test:cover-images": "node tests/coverImage.test.mjs",
     "test:product-import": "node scripts/test-product-import.mjs",
+    "test:product-pricing": "node tests/productPricing.test.mjs",
     "test:product-specifications": "node scripts/test-product-specifications.mjs",
     "test:vendor-creation": "node tests/vendorCreation.test.mjs",
     "test:business-hours": "node scripts/test-business-hours.mjs",

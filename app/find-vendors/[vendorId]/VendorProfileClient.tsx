@@ -1,5 +1,6 @@
 "use client";
 
+import { listingPriceText } from "@/lib/productPricing";
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { productHref, vendorHref } from "@/lib/slug";
@@ -24,7 +25,7 @@ import {
 import { HiOutlineSparkles } from "react-icons/hi2";
 
 type Vendor = PublicVendor;
-type Product = Pick<PublicProduct, "id" | "title" | "images" | "price" | "currency" | "priceType" | "listingType" | "ecoVerified"> & {
+type Product = Pick<PublicProduct, "id" | "title" | "images" | "price" | "currency" | "priceType" | "priceUnit" | "listingType" | "ecoVerified"> & {
   ecoScore?: number;
 };
 type VendorDisplayFields = Vendor & {
@@ -845,9 +846,7 @@ export default function VendorProfileClient({
                             {p.ecoScore && <span className="vp-prod-eco mb-2"><HiOutlineSparkles size={10} />Eco {p.ecoScore}</span>}
 
                             <p className="vp-prod-price">
-                              {typeof p.price === "number" && p.price > 0 && p.priceType !== "Price on Request"
-                                ? `${p.currency || '₹'} ${p.price}`
-                                : p.priceType || "Price on request"}
+                              {listingPriceText(p, p.priceType || "Price on request")}
                             </p>
                           </div>
                         </Link>

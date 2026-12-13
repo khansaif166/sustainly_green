@@ -10,12 +10,12 @@ import ProductImagePicker from "@/app/components/product-images/ProductImagePick
 import { useProductImages } from "@/app/components/product-images/useProductImages";
 import ProductSpecificationsEditor from "@/app/components/product-specifications/ProductSpecificationsEditor";
 import ProductTypeSelect, { type ProductTypeOption } from "@/app/components/ProductTypeSelect";
-import ProductMoqFields from "@/app/components/ProductMoqFields";
+import ProductPricingFields from "@/app/components/ProductPricingFields";
+import { productPriceError } from "@/lib/productPricing";
 import { useProductSpecifications } from "@/app/components/product-specifications/useProductSpecifications";
 
 const LISTING_TYPES = ["Product", "Service"];
 const AVAILABILITY   = ["B2B", "B2C"];
-const PRICE_TYPES    = ["Fixed Price", "Starts From", "Price on Request"];
 const SHIP_REGIONS   = ["Local Only", "Countrywide", "Regional", "Worldwide"];
 
 export default function AdminAddProductPage() {
@@ -42,7 +42,7 @@ export default function AdminAddProductPage() {
   const [price,             setPrice]             = useState("");
   const [currency,          setCurrency]          = useState("INR");
   const [moq,               setMoq]               = useState("");
-  const [moqUnit, setMoqUnit] = useState("");
+  const [priceUnit, setPriceUnit] = useState("");
   const [discount,          setDiscount]          = useState("");
 
   const [selectedTags,      setSelectedTags]      = useState<string[]>([]);
@@ -85,11 +85,12 @@ export default function AdminAddProductPage() {
   }
 
   const filteredSubCats = subCategories.filter(s => s.categoryId === categoryId);
-  const showsPrice = priceType === "Fixed Price" || priceType === "Starts From";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (productImages.busy) return;
+    const pricingProblem = productPriceError(priceType, price);
+    if (pricingProblem) { setError(pricingProblem); return; }
     if (!selectedVendorId) { alert("Please select a vendor."); return; }
     setLoading(true);
     setError("");
@@ -107,7 +108,7 @@ export default function AdminAddProductPage() {
           categoryId, subCategoryId, productTypeId,
           images: orderedImages,
           specifications: specificationValues,
-          priceType, price, currency, moq, moqUnit, discount,
+          priceType, price, currency, moq, priceUnit, discount,
           shipRegions, inStock,
           sustainabilityTagIds: selectedTags,
           sustainabilityClaim,
@@ -158,8 +159,7 @@ export default function AdminAddProductPage() {
 
         .apn-2col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
         .apn-commercial-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-        @media(min-width:1024px){.apn-commercial-grid[data-priced="true"]{grid-template-columns:repeat(4,minmax(0,1fr))}}
-        @media(max-width:500px){.apn-commercial-grid{grid-template-columns:1fr}}
+        @media(min-width:1024px){.apn-commercial-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
         .apn-checkbox{display:flex;align-items:center;gap:9px;font-size:13px;color:#374151;cursor:pointer}
         .apn-checkbox input{width:16px;height:16px;accent-color:#16a34a;cursor:pointer}
 
@@ -273,36 +273,26 @@ export default function AdminAddProductPage() {
                   ))}
                 </div>
               </div>
-              <div>
-                <p className="apn-label">Price Type *</p>
-                <select className="apn-select" value={priceType} onChange={e => setPriceType(e.target.value)}>
-                  <option value="">Select price type</option>
-                  {PRICE_TYPES.map(p => <option key={p}>{p}</option>)}
-                </select>
-              </div>
-              <div className="apn-commercial-grid" data-priced={showsPrice}>
-                {showsPrice && (
-                  <>
-                    <div>
-                      <p className="apn-label">Price</p>
-                      <input className="apn-input" type="number" placeholder="0" value={price} onChange={e => setPrice(e.target.value)} />
-                    </div>
-                    <div>
-                      <p className="apn-label">Currency</p>
-                      <input className="apn-input" placeholder="INR" value={currency} onChange={e => setCurrency(e.target.value)} />
-                    </div>
-                  </>
-                )}
-                <ProductMoqFields
-                  quantity={moq}
-                  unit={moqUnit}
-                  onQuantityChange={setMoq}
-                  onUnitChange={setMoqUnit}
-                  labelClassName="apn-label"
-                  inputClassName="apn-input"
-                  selectClassName="apn-select"
-                />
-              </div>
+              <ProductPricingFields
+                priceType={priceType}
+                price={price}
+                priceUnit={priceUnit}
+                onPriceTypeChange={setPriceType}
+                onPriceChange={setPrice}
+                onPriceUnitChange={setPriceUnit}
+                classPrefix="apn"
+                pricePlaceholder="0"
+                required
+              >
+                <label>
+                  <span className="apn-label" style={{ display: "block" }}>Currency</span>
+                  <input className="apn-input" placeholder="INR" value={currency} onChange={e => setCurrency(e.target.value)} />
+                </label>
+                <label>
+                  <span className="apn-label" style={{ display: "block" }}>MOQ</span>
+                  <input className="apn-input" inputMode="decimal" placeholder="Min order qty" value={moq} onChange={e => setMoq(e.target.value)} />
+                </label>
+              </ProductPricingFields>
               <div>
                 <p className="apn-label">Discount / Offer</p>
                 <input className="apn-input" placeholder="Eg: 10% off on bulk orders (optional)" value={discount} onChange={e => setDiscount(e.target.value)} />

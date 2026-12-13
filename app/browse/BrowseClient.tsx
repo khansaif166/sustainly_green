@@ -1,5 +1,6 @@
 "use client";
 
+import { listingPriceText } from "@/lib/productPricing";
 import { useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -463,7 +464,7 @@ export default function BrowsePage({
         {/* 3. Pricing & Actions */}
         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: "8px" }}>
           <div style={{ fontSize: "15px", fontWeight: 800, color: "#111" }}>
-            {typeof p.price === "number" && p.price > 0 ? `${p.currency || '₹'} ${p.price}` : p.priceType || "Price on request"}
+            {listingPriceText(p, p.priceType || "Price on request")}
           </div>
           
           <button style={{ width: "100%", background: "#ff9932", color: "#000", border: "none", padding: "8px", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer", transition: "background 0.2s" }} onMouseOver={e => e.currentTarget.style.background = "#a55505"} onMouseOut={e => e.currentTarget.style.background = "#ff9932"} onClick={(e) => { e.preventDefault(); setRfqProduct(p); }}>
@@ -529,7 +530,7 @@ export default function BrowsePage({
             </span>
           )}
           <span className="bs-card-price" style={{ fontSize: "14px", fontWeight: 800, color: "#111", margin: "4px 0" }}>
-            {typeof p.price === "number" && p.price > 0 ? `${p.currency || '₹'} ${p.price}` : p.priceType || "On request"}
+            {listingPriceText(p, p.priceType || "On request")}
           </span>
 
           <button style={{ width: "100%", background: "#ff9932", color: "#fff", border: "none", padding: "8px", borderRadius: "6px", fontSize: "11px", fontWeight: 700, cursor: "pointer", transition: "background 0.2s" }} onMouseOver={e => e.currentTarget.style.background = "#022c22"} onMouseOut={e => e.currentTarget.style.background = "#ff9932"} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setRfqProduct(p); }}>

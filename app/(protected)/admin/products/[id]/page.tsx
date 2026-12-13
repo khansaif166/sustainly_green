@@ -10,12 +10,12 @@ import ProductImagePicker from "@/app/components/product-images/ProductImagePick
 import { useProductImages } from "@/app/components/product-images/useProductImages";
 import ProductSpecificationsEditor from "@/app/components/product-specifications/ProductSpecificationsEditor";
 import ProductTypeSelect, { type ProductTypeOption } from "@/app/components/ProductTypeSelect";
-import ProductMoqFields from "@/app/components/ProductMoqFields";
+import ProductPricingFields from "@/app/components/ProductPricingFields";
+import { isProductPriceType, productPriceError } from "@/lib/productPricing";
 import { useProductSpecifications } from "@/app/components/product-specifications/useProductSpecifications";
 
 const LISTING_TYPES = ["Product", "Service"];
 const AVAILABILITY   = ["B2B", "B2C"];
-const PRICE_TYPES    = ["Fixed Price", "Starts From", "Price on Request"];
 const SHIP_REGIONS   = ["Local Only", "Countrywide", "Regional", "Worldwide"];
 
 export default function AdminEditProductPage() {
@@ -49,7 +49,8 @@ export default function AdminEditProductPage() {
   const [price,              setPrice]              = useState("");
   const [currency,           setCurrency]           = useState("INR");
   const [moq,                setMoq]                = useState("");
-  const [moqUnit, setMoqUnit] = useState("");
+  const [priceUnit, setPriceUnit] = useState("");
+  const [originalPricing, setOriginalPricing] = useState({ priceType: "", price: "" });
   const [discount,           setDiscount]           = useState("");
 
   const [selectedTags,         setSelectedTags]         = useState<string[]>([]);
@@ -77,11 +78,14 @@ export default function AdminEditProductPage() {
         setStoredSpecifications(p.specifications);
         setStoredImages(p.images || []);
         setAvailableFor(p.availableFor || []);
-        setPriceType(p.priceType || "");
-        setPrice(p.price?.toString() || "");
+        const listingPriceType = isProductPriceType(p.priceType) ? p.priceType : "";
+        const listingPrice = listingPriceType ? String(p.price ?? "") : "";
+        setPriceType(listingPriceType);
+        setPrice(listingPrice);
+        setOriginalPricing({ priceType: listingPriceType, price: listingPrice });
         setCurrency(p.currency || "INR");
         setMoq(p.moq?.toString() || "");
-        setMoqUnit(p.moqUnit || "");
+        setPriceUnit(p.priceUnit || "");
         setDiscount(p.discount || "");
         setSelectedTags(p.sustainabilityTagIds || p.sustainabilityTags || []);
         setSustainabilityClaim(p.sustainabilityClaim || "");
@@ -108,11 +112,13 @@ export default function AdminEditProductPage() {
   }
 
   const filteredSubCats = subCategories.filter(s => s.categoryId === categoryId);
-  const showsPrice = priceType === "Fixed Price" || priceType === "Starts From";
+  const pricingChanged = priceType !== originalPricing.priceType || price !== originalPricing.price;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (productImages.busy) return;
+    const pricingProblem = pricingChanged ? productPriceError(priceType, price) : null;
+    if (pricingProblem) { setError(pricingProblem); return; }
     if (!selectedVendorId) { alert("Please select a vendor"); return; }
     setSaving(true);
     setError("");
@@ -130,7 +136,7 @@ export default function AdminEditProductPage() {
           categoryId, subCategoryId, productTypeId,
           images: orderedImages,
           specifications: specificationValues,
-          availableFor, priceType, price, currency, moq, moqUnit, discount,
+          availableFor, ...(pricingChanged ? { priceType, price } : {}), currency, moq, priceUnit, discount,
           sustainabilityTagIds: selectedTags,
           sustainabilityClaim, shipRegions, inStock,
         }),
@@ -184,8 +190,7 @@ export default function AdminEditProductPage() {
 
         .ape-2col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
         .ape-commercial-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-        @media(min-width:1024px){.ape-commercial-grid[data-priced="true"]{grid-template-columns:repeat(4,minmax(0,1fr))}}
-        @media(max-width:500px){.ape-commercial-grid{grid-template-columns:1fr}}
+        @media(min-width:1024px){.ape-commercial-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
         .ape-checkbox{display:flex;align-items:center;gap:9px;font-size:13px;color:#374151;cursor:pointer}
         .ape-checkbox input{width:16px;height:16px;accent-color:#16a34a;cursor:pointer}
 
@@ -298,36 +303,25 @@ export default function AdminEditProductPage() {
                   ))}
                 </div>
               </div>
-              <div>
-                <p className="ape-label">Price Type *</p>
-                <select className="ape-select" value={priceType} onChange={e => setPriceType(e.target.value)}>
-                  <option value="">Select price type</option>
-                  {PRICE_TYPES.map(p => <option key={p}>{p}</option>)}
-                </select>
-              </div>
-              <div className="ape-commercial-grid" data-priced={showsPrice}>
-                {showsPrice && (
-                  <>
-                    <div>
-                      <p className="ape-label">Price</p>
-                      <input className="ape-input" type="number" placeholder="0" value={price} onChange={e => setPrice(e.target.value)} />
-                    </div>
-                    <div>
-                      <p className="ape-label">Currency</p>
-                      <input className="ape-input" placeholder="INR" value={currency} onChange={e => setCurrency(e.target.value)} />
-                    </div>
-                  </>
-                )}
-                <ProductMoqFields
-                  quantity={moq}
-                  unit={moqUnit}
-                  onQuantityChange={setMoq}
-                  onUnitChange={setMoqUnit}
-                  labelClassName="ape-label"
-                  inputClassName="ape-input"
-                  selectClassName="ape-select"
-                />
-              </div>
+              <ProductPricingFields
+                priceType={priceType}
+                price={price}
+                priceUnit={priceUnit}
+                onPriceTypeChange={setPriceType}
+                onPriceChange={setPrice}
+                onPriceUnitChange={setPriceUnit}
+                classPrefix="ape"
+                pricePlaceholder="0"
+              >
+                <label>
+                  <span className="ape-label" style={{ display: "block" }}>Currency</span>
+                  <input className="ape-input" placeholder="INR" value={currency} onChange={e => setCurrency(e.target.value)} />
+                </label>
+                <label>
+                  <span className="ape-label" style={{ display: "block" }}>MOQ</span>
+                  <input className="ape-input" inputMode="decimal" placeholder="Min order qty" value={moq} onChange={e => setMoq(e.target.value)} />
+                </label>
+              </ProductPricingFields>
               <div>
                 <p className="ape-label">Discount / Offer</p>
                 <input className="ape-input" placeholder="Eg: 10% off on bulk orders (optional)" value={discount} onChange={e => setDiscount(e.target.value)} />

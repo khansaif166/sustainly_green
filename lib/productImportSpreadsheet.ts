@@ -49,14 +49,14 @@ export function parseProductSpreadsheet(data: ArrayBuffer, filename: string) {
 export function productImportWorkbook(catalog: ImportCatalog) {
   const examples: ImportFields[] = [
     { title: "Bamboo Bottle", description: "Reusable bottle", listing_type: "Product", category_slug: catalog.categories[0]?.slug ?? "replace-with-category-slug", price_type: "Fixed Price", price: "350", currency: "INR", in_stock: "TRUE", available_for: "B2B", image_1: "bottle.jpg" },
-    { title: "Consulting Service", listing_type: "Service", category_slug: catalog.categories[0]?.slug ?? "replace-with-category-slug", price_type: "Price on Request", currency: "INR", in_stock: "TRUE" },
+    { title: "Consulting Service", listing_type: "Service", category_slug: catalog.categories[0]?.slug ?? "replace-with-category-slug", price_type: "Starts From", price: "5000", currency: "INR", in_stock: "TRUE" },
   ];
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([Array.from(IMPORT_COLUMNS), ...examples.map(row => IMPORT_COLUMNS.map(column => row[column] ?? ""))]), "Products");
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
     ["Instructions"], ["Replace the sample rows. Only the first worksheet is imported. Maximum 100 products, 10 MB spreadsheet."],
-    ["Required: title, listing_type, category_slug, price_type. Price is required for Fixed Price and Starts From."],
-    ["listing_type: Product; Service. price_type: Fixed Price; Starts From; Price on Request."],
+    ["Required columns are title, listing_type, category_slug, price_type, and price. Enter a price greater than zero."],
+    ["Use Product or Service for listing_type and Fixed Price or Starts From for price_type."],
     ["Use plain numbers without commas/currency symbols. At most two decimal places. Currency defaults to INR."],
     ["available_for: B2B;B2C. ship_regions: Local Only;Countrywide;Regional;Worldwide. Use semicolons between values."],
     ["in_stock: TRUE or FALSE; defaults to TRUE. Tags: up to 3 exact catalog names separated by semicolons."],
