@@ -76,6 +76,7 @@ export default function Footer() {
           <Link href="/terms">Terms &amp; Conditions</Link>
           <Link href="/privacy-policy">Privacy Policy</Link>
           <Link href="/cookie-policy">Cookie Policy</Link>
+          <Link href="/return-policy">Returns, Refunds &amp; Exchanges</Link>
         </div>
       </div>
 

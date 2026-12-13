@@ -6,6 +6,8 @@ import {
   toConfigError,
 } from "@/lib/supabaseServer";
 import { adminRfqStatus } from "@/lib/rfqLabels";
+import { pipelineStage } from "@/lib/rfqPipeline";
+import { hasQuote, loadTrackingFor, type TrackingRow } from "@/lib/rfqTrackingServer";
 
 
 type RfqRow = {
@@ -24,10 +26,11 @@ type RfqRow = {
   vendor_id: string | null;
   product_id: string | null;
   status: string;
+  vendor_response: Record<string, unknown> | null;
   created_at: string;
 };
 
-function mapLead(row: RfqRow) {
+function mapLead(row: RfqRow, tracking: TrackingRow | undefined) {
   return {
     id: row.id,
     // DIRECT = sent to a specific vendor (from a product or vendor page).
@@ -47,6 +50,15 @@ function mapLead(row: RfqRow) {
     vendorId: row.vendor_id || "",
     productId: row.product_id || "",
     status: adminRfqStatus(row.status),
+    stage: pipelineStage({
+      vendorId: row.vendor_id,
+      dbStatus: row.status,
+      hasQuote: hasQuote(row.vendor_response),
+      outcome: tracking?.outcome,
+    }),
+    hasQuote: hasQuote(row.vendor_response),
+    outcome: tracking?.outcome || "OPEN",
+    followUpOn: tracking?.follow_up_on || "",
     createdAt: new Date(row.created_at).toLocaleDateString(),
     rawDate: row.created_at,
   };
@@ -62,7 +74,7 @@ export async function GET(request: Request) {
 
     const params = new URLSearchParams({
       select:
-        "id,requirement_title,requirement_type,category,estimated_quantity,delivery_country,required_timeline,additional_details,buyer_id,buyer_name,buyer_email,buyer_phone,vendor_id,product_id,status,created_at",
+        "id,requirement_title,requirement_type,category,estimated_quantity,delivery_country,required_timeline,additional_details,buyer_id,buyer_name,buyer_email,buyer_phone,vendor_id,product_id,status,vendor_response,created_at",
       order: "created_at.desc",
       limit: String(limit),
       offset: String(offset),
@@ -72,9 +84,12 @@ export async function GET(request: Request) {
       `/rest/v1/rfqs?${params.toString()}`,
     );
 
+    const tracking = await loadTrackingFor(rows.map(row => row.id));
+
     return apiOk({
       ok: true,
-      leads: rows.map(mapLead),
+      trackingAvailable: tracking.available,
+      leads: rows.map(row => mapLead(row, tracking.byId.get(row.id))),
       hasMore: rows.length === limit,
       nextOffset: offset + rows.length,
     });

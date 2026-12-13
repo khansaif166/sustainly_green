@@ -9,6 +9,17 @@ import { getStoredSession } from "@/lib/supabaseAuth";
 import {
   RFQ_STATUS_LABELS, RFQ_TIMELINE_LABELS, RFQ_TYPE_LABELS, rfqLabel,
 } from "@/lib/rfqLabels";
+import {
+  OUTCOME_LABELS, PIPELINE_STAGE_LABELS, pipelineStage, reachedDepth, todayInIndia,
+  type PipelineStage, type PipelineSummary as Summary, type RfqOutcome,
+} from "@/lib/rfqPipeline";
+import PipelineSummary, { StageBadge, type StageFilter } from "./_components/PipelineSummary";
+import RfqTracking, { type Note, type Tracking } from "./_components/RfqTracking";
+
+/** The admin status shows CANCELLED as REJECTED; the pipeline needs the stored value. */
+function toDbStatus(adminStatus: string) {
+  return adminStatus === "REJECTED" ? "CANCELLED" : adminStatus;
+}
 
 const STATUS_META: Record<string, { bg: string; color: string; dot: string }> = {
   RFQ_REQUESTED: { bg: "#faf5ff", color: "#7e22ce", dot: "#a855f7"  },
@@ -24,7 +35,12 @@ type Lead = {
   quantity: string; country: string; timeline: string; details: string;
   buyerId: string; vendorId: string; productId: string;
   status: string; createdAt: string; rawDate: Date;
+  hasQuote: boolean; outcome: RfqOutcome; followUpOn: string;
 };
+
+function leadStage(lead: Pick<Lead, "vendorId" | "status" | "hasQuote" | "outcome">): PipelineStage {
+  return pipelineStage({ vendorId: lead.vendorId, dbStatus: toDbStatus(lead.status), hasQuote: lead.hasQuote, outcome: lead.outcome });
+}
 
 type RfqDetail = {
   id: string; type: "GLOBAL" | "DIRECT"; status: string;
@@ -36,6 +52,11 @@ type RfqDetail = {
   vendor: { id: string; name: string; href: string; adminHref: string; hasLogin: boolean } | null;
   vendorResponse: { price: number | null; currency: string; deliveryTimeline: string; message: string; respondedAt: string | null } | null;
   contactShared: boolean;
+  hasQuote: boolean;
+  stage: PipelineStage;
+  trackingAvailable: boolean;
+  tracking: Tracking;
+  notes: Note[];
 };
 
 function formatDateTime(value: string) {
@@ -75,9 +96,61 @@ export default function LeadsPage() {
   const requestedId = useRef<string | null>(null);
   const closeButton = useRef<HTMLButtonElement | null>(null);
 
+  const [summary,           setSummary]           = useState<Summary | null>(null);
+  const [trackingAvailable, setTrackingAvailable] = useState(true);
+  const [stageFilter,       setStageFilter]       = useState<StageFilter>(null);
+
   const pageSize = 15;
 
-  useEffect(() => { loadLeads(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadLeads(false); loadSummary(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function loadSummary() {
+    try {
+      const session = getStoredSession();
+      if (!session) return;
+      const res = await fetch("/api/admin/leads/summary", { headers: { Authorization: `Bearer ${session.accessToken}` } });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload?.error?.message || "Unable to load the RFQ pipeline.");
+      setSummary(payload.summary);
+      setTrackingAvailable(Boolean(payload.trackingAvailable));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load the RFQ pipeline.");
+    }
+  }
+
+  /**
+   * Stage filters must cover every RFQ, not just the loaded page, so picking
+   * one loads the remaining pages first (the list is small; 100 per request).
+   */
+  async function loadAllLeads() {
+    const session = getStoredSession();
+    if (!session) return;
+    setLoading(true);
+    try {
+      const all: Lead[] = [];
+      for (let offset = 0; offset < 10_000;) {
+        const res = await fetch(`/api/admin/leads?${new URLSearchParams({ limit: "100", offset: String(offset) })}`, {
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        });
+        const payload = await res.json();
+        if (!res.ok) throw new Error(payload?.error?.message || "Unable to load leads.");
+        const page: Lead[] = (payload.leads || []).map(normalizeRFQ);
+        all.push(...page);
+        offset += page.length;
+        if (!payload.hasMore || !page.length) break;
+      }
+      setLeads(all);
+      setNextOffset(all.length);
+      setHasMore(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load leads.");
+    } finally { setLoading(false); }
+  }
+
+  function selectStage(stage: StageFilter) {
+    setStageFilter(stage);
+    if (stage && hasMore) loadAllLeads();
+  }
 
   async function loadLeads(next = false) {
     if (loading) return;
@@ -105,8 +178,12 @@ export default function LeadsPage() {
     } finally { setLoading(false); }
   }
 
-  function normalizeRFQ(d: Record<string, string>): Lead {
+  function normalizeRFQ(raw: Record<string, unknown>): Lead {
+    const d = raw as Record<string, string>;
     return {
+      hasQuote:        Boolean(raw.hasQuote),
+      outcome:         (["WON", "LOST"].includes(d.outcome) ? d.outcome : "OPEN") as RfqOutcome,
+      followUpOn:      d.followUpOn || "",
       id:              d.id,
       type:            d.type === "DIRECT" ? "DIRECT" : "GLOBAL",
       name:            d.name || "",
@@ -136,8 +213,17 @@ export default function LeadsPage() {
     // "to" must include the whole day.
     if (dateFrom) data = data.filter(l => l.rawDate >= new Date(`${dateFrom}T00:00:00`));
     if (dateTo)   data = data.filter(l => l.rawDate <= new Date(`${dateTo}T23:59:59.999`));
+    if (stageFilter === "FOLLOW_UP_DUE") {
+      const today = todayInIndia();
+      data = data.filter(l => {
+        const stage = leadStage(l);
+        return stage !== "WON" && stage !== "LOST" && stage !== "REJECTED" && Boolean(l.followUpOn) && l.followUpOn <= today;
+      });
+    } else if (stageFilter) {
+      data = data.filter(l => leadStage(l) === stageFilter);
+    }
     setFiltered(data);
-  }, [activeTab, dateFrom, dateTo, leads]);
+  }, [activeTab, dateFrom, dateTo, leads, stageFilter]);
 
   async function openDetail(id: string) {
     // Only the most recently opened RFQ may update the panel; a slower earlier
@@ -182,8 +268,11 @@ export default function LeadsPage() {
       if (!res.ok) throw new Error(payload?.error?.message || "Unable to update the RFQ status.");
       const saved: string = payload.status;
       setLeads(prev => prev.map(l => l.id === id ? { ...l, status: saved } : l));
-      setDetail(prev => prev && prev.id === id ? { ...prev, status: saved } : prev);
+      setDetail(prev => prev && prev.id === id
+        ? { ...prev, status: saved, stage: pipelineStage({ vendorId: prev.vendor?.id, dbStatus: toDbStatus(saved), hasQuote: prev.hasQuote, outcome: prev.tracking.outcome }) }
+        : prev);
       setError("");
+      loadSummary(); // the funnel counts depend on status
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to update the RFQ status.");
     } finally { setSavingStatus(false); }
@@ -193,6 +282,9 @@ export default function LeadsPage() {
     const XLSX = await import("xlsx");
     const rows = filtered.map(l => ({
       "Date": l.rawDate.toLocaleString("en-IN"),
+      "Pipeline stage": PIPELINE_STAGE_LABELS[leadStage(l)],
+      "Outcome": OUTCOME_LABELS[l.outcome],
+      "Next follow-up": l.followUpOn,
       "Status": rfqLabel(RFQ_STATUS_LABELS, l.status),
       "Type": l.type === "DIRECT" ? "Sent to a vendor" : "General (no vendor)",
       "Buyer name": l.name,
@@ -298,6 +390,8 @@ export default function LeadsPage() {
         .ald-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:50px;font-size:11px;font-weight:700;white-space:nowrap}
         .ald-type-global{background:#eff6ff;color:#3b82f6}
         .ald-type-direct{background:#f0fdf4;color:#16a34a}
+        .ald-follow{font-size:11px;font-weight:600;color:#6b7280;margin:4px 0 0;white-space:nowrap}
+        .ald-follow.due{color:#b45309;font-weight:800}
         .ald-req{max-width:230px}
         .ald-req-title{font-weight:600;color:#111;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
         .ald-req-sub{font-size:11.5px;color:#9ca3af;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -382,6 +476,8 @@ export default function LeadsPage() {
           </div>
         )}
 
+        <PipelineSummary summary={summary} trackingAvailable={trackingAvailable} active={stageFilter} onSelect={selectStage} />
+
         {/* Filter bar */}
         <div className="ald-bar">
           <div className="ald-tabs">
@@ -416,7 +512,7 @@ export default function LeadsPage() {
                 <th>Requirement</th>
                 <th>Qty</th>
                 <th>Location</th>
-                <th>Type</th>
+                <th>Stage</th>
                 <th>Status</th>
                 <th>Date</th>
                 <th>Actions</th>
@@ -457,10 +553,12 @@ export default function LeadsPage() {
                     <td>{l.quantity || "—"}</td>
                     <td style={{ textTransform: "capitalize" }}>{l.country || "—"}</td>
                     <td>
-                      <span className={`ald-badge ${l.type === "GLOBAL" ? "ald-type-global" : "ald-type-direct"}`}>
-                        {l.type === "GLOBAL" ? <Globe size={10} /> : <Users size={10} />}
-                        {l.type}
-                      </span>
+                      <StageBadge stage={leadStage(l)} />
+                      {l.followUpOn && !["WON", "LOST", "REJECTED"].includes(leadStage(l)) && (
+                        <p className={`ald-follow${l.followUpOn <= todayInIndia() ? " due" : ""}`}>
+                          Follow up {new Date(`${l.followUpOn}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                        </p>
+                      )}
                     </td>
                     <td><StatusBadge status={l.status} /></td>
                     <td style={{ fontSize: 11.5, color: "#9ca3af", whiteSpace: "nowrap" }}>{l.createdAt}</td>
@@ -501,6 +599,7 @@ export default function LeadsPage() {
                 <p className="ald-panel-title">{detail?.title || (detailLoading ? "Loading RFQ…" : "RFQ")}</p>
                 {detail && (
                   <div className="ald-panel-meta">
+                    <StageBadge stage={detail.stage} />
                     <StatusBadge status={detail.status} />
                     <span className={`ald-badge ${detail.type === "GLOBAL" ? "ald-type-global" : "ald-type-direct"}`}>
                       {detail.type === "GLOBAL" ? <Globe size={10} /> : <Users size={10} />}{detail.type}
@@ -518,6 +617,22 @@ export default function LeadsPage() {
 
               {detail && (
                 <>
+                  <RfqTracking
+                    key={detail.id}
+                    rfqId={detail.id}
+                    stage={detail.stage}
+                    reachedDepth={reachedDepth({ vendorId: detail.vendor?.id, dbStatus: toDbStatus(detail.status), hasQuote: detail.hasQuote, outcome: detail.tracking.outcome })}
+                    tracking={detail.tracking}
+                    notes={detail.notes}
+                    available={detail.trackingAvailable}
+                    onSaved={(tracking, stage) => {
+                      setDetail(prev => prev && prev.id === detail.id ? { ...prev, tracking, stage } : prev);
+                      setLeads(prev => prev.map(l => l.id === detail.id ? { ...l, outcome: tracking.outcome, followUpOn: tracking.followUpOn } : l));
+                      loadSummary();
+                    }}
+                    onNoteAdded={note => setDetail(prev => prev && prev.id === detail.id ? { ...prev, notes: [note, ...prev.notes] } : prev)}
+                  />
+
                   <section className="ald-section">
                     <p className="ald-section-title"><Package size={12} />Requirement</p>
                     <div className="ald-grid">

@@ -23,6 +23,7 @@ const routes = [
   "/privacy-policy",
   "/terms",
   "/cookie-policy",
+  "/return-policy",
 ] as const;
 
 export function GET() {
