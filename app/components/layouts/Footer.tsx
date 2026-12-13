@@ -91,6 +91,7 @@ export default function Footer() {
           <a href="https://www.sustainlygreen.com" target="_blank" rel="noopener noreferrer">www.sustainlygreen.com</a>
           <Link href="/privacy-policy">Privacy</Link>
           <Link href="/terms">Terms</Link>
+          <Link href="/return-policy">Returns</Link>
         </div>
       </div>
     </footer>
