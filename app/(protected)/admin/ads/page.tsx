@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Megaphone, CheckCircle, XCircle, Trash2, Search, Eye, MousePointerClick, Percent, Pause, Play, ChevronLeft, ChevronRight, ShoppingBag, Loader2 } from "lucide-react";
+import { Megaphone, CheckCircle, XCircle, Trash2, Search, Eye, MousePointerClick, Percent, Pause, Play, ChevronLeft, ChevronRight, ShoppingBag, Loader2, ArrowUp, ArrowDown, Pencil, Plus, Image as ImageIcon, ExternalLink } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { getStoredSession } from "@/lib/supabaseAuth";
 import { uploadFileToSupabaseStorage } from "@/lib/storage";
+import {
+  SLOT_LABELS,
+  type SponsoredBanner,
+  type SponsoredBannerSlot,
+} from "@/lib/sponsoredBanners";
 
 type Ad = {
   id: string;
@@ -40,6 +45,21 @@ export default function AdminAdsPage() {
   const bannerSaveInFlight = useRef(false);
   const savingBanner = bannerSavePhase !== "idle";
   const bannerBusy = loadingBanner || savingBanner;
+
+  // Multi-banner Sponsored Ad Manager state
+  const [sponsoredBanners, setSponsoredBanners] = useState<SponsoredBanner[]>([]);
+  const [loadingSponsored, setLoadingSponsored] = useState(true);
+  const [savingSponsored, setSavingSponsored] = useState(false);
+  const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
+  const [sbTitle, setSbTitle] = useState("");
+  const [sbSubtitle, setSbSubtitle] = useState("");
+  const [sbCtaText, setSbCtaText] = useState("Explore Offer");
+  const [sbLinkUrl, setSbLinkUrl] = useState("/browse");
+  const [sbSlot, setSbSlot] = useState<SponsoredBannerSlot>("both");
+  const [sbImageUrl, setSbImageUrl] = useState("");
+  const [sbImageFile, setSbImageFile] = useState<File | null>(null);
+  const [sbImagePreview, setSbImagePreview] = useState("");
+  const [sbActive, setSbActive] = useState(true);
   const PAGE_SIZE = 6;
 
   function getAuthHeaders() {
@@ -61,6 +81,144 @@ export default function AdminAdsPage() {
     }
     loadBanner();
   }, []);
+
+  useEffect(() => {
+    async function loadSponsored() {
+      try {
+        const res = await fetch("/api/admin/ads/sponsored", {
+          headers: { Authorization: getAuthHeaders().Authorization },
+        });
+        const payload = await res.json();
+        if (res.ok && Array.isArray(payload.banners)) {
+          setSponsoredBanners(payload.banners);
+        }
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoadingSponsored(false);
+      }
+    }
+    loadSponsored();
+  }, []);
+
+  function resetSponsoredForm() {
+    setEditingBannerId(null);
+    setSbTitle("");
+    setSbSubtitle("");
+    setSbCtaText("Explore Offer");
+    setSbLinkUrl("/browse");
+    setSbSlot("both");
+    setSbImageUrl("");
+    setSbImageFile(null);
+    setSbImagePreview("");
+    setSbActive(true);
+  }
+
+  function startEditSponsored(b: SponsoredBanner) {
+    setEditingBannerId(b.id);
+    setSbTitle(b.title);
+    setSbSubtitle(b.subtitle);
+    setSbCtaText(b.ctaText || "Explore Offer");
+    setSbLinkUrl(b.linkUrl || "/browse");
+    setSbSlot(b.slot);
+    setSbImageUrl(b.imageUrl);
+    setSbImageFile(null);
+    setSbImagePreview(b.imageUrl);
+    setSbActive(b.active);
+  }
+
+  async function persistSponsoredList(nextList: SponsoredBanner[], successMsg: string) {
+    setSavingSponsored(true);
+    try {
+      const authHeaders = getAuthHeaders();
+      const res = await fetch("/api/admin/ads/sponsored", {
+        method: "PUT",
+        headers: authHeaders,
+        body: JSON.stringify({ banners: nextList }),
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || payload?.ok !== true) {
+        throw new Error(payload?.error?.message || "Unable to save sponsored banners.");
+      }
+      setSponsoredBanners(payload.banners || nextList);
+      toast.success(successMsg);
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save sponsored banners.");
+      return false;
+    } finally {
+      setSavingSponsored(false);
+    }
+  }
+
+  async function handleSaveSponsoredBanner() {
+    if (savingSponsored) return;
+    if (!sbImageFile && !sbImageUrl.trim()) {
+      toast.error("Please upload a banner image or paste an image URL.");
+      return;
+    }
+    setSavingSponsored(true);
+    try {
+      const authHeaders = getAuthHeaders();
+      const uploaded = sbImageFile
+        ? await uploadFileToSupabaseStorage(sbImageFile, {
+            bucket: "marketplace",
+            folder: "banners",
+            accessToken: authHeaders.Authorization.replace(/^Bearer\s+/i, ""),
+          })
+        : null;
+      const finalImageUrl = uploaded?.url || sbImageUrl.trim();
+      const entry: SponsoredBanner = {
+        id: editingBannerId || `sbanner-${Date.now()}`,
+        title: sbTitle.trim() || "Featured Sustainable Partner",
+        subtitle:
+          sbSubtitle.trim() ||
+          "Discover eco-certified solutions tailored for high-impact B2B procurement.",
+        ctaText: sbCtaText.trim() || "Explore Offer",
+        linkUrl: sbLinkUrl.trim() || "/browse",
+        slot: sbSlot,
+        imageUrl: finalImageUrl,
+        active: sbActive,
+      };
+      const nextList = editingBannerId
+        ? sponsoredBanners.map((b) => (b.id === editingBannerId ? entry : b))
+        : [...sponsoredBanners, entry];
+
+      const ok = await persistSponsoredList(
+        nextList,
+        editingBannerId ? "Sponsored banner updated." : "Sponsored banner added to carousel.",
+      );
+      if (ok) resetSponsoredForm();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to upload banner image.");
+      setSavingSponsored(false);
+    }
+  }
+
+  async function moveSponsoredBanner(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= sponsoredBanners.length || savingSponsored) return;
+    const next = [...sponsoredBanners];
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    await persistSponsoredList(next, "Banner order updated.");
+  }
+
+  async function toggleSponsoredBanner(id: string) {
+    if (savingSponsored) return;
+    const next = sponsoredBanners.map((b) =>
+      b.id === id ? { ...b, active: !b.active } : b,
+    );
+    await persistSponsoredList(next, "Banner status updated.");
+  }
+
+  async function deleteSponsoredBanner(id: string) {
+    if (savingSponsored) return;
+    if (!confirm("Delete this sponsored banner?")) return;
+    const next = sponsoredBanners.filter((b) => b.id !== id);
+    const ok = await persistSponsoredList(next, "Sponsored banner removed.");
+    if (ok && editingBannerId === id) resetSponsoredForm();
+  }
 
   async function loadAds() {
     setLoading(true);
@@ -391,6 +549,307 @@ export default function AdminAdsPage() {
             </div>
           </div>
         )}
+
+        {/* Multi-Banner Sponsored Ad Carousel Manager */}
+        <div className="aad-banner-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+            <div>
+              <p className="aad-banner-title">Sponsored Ad Banners (Dynamic Rotating Carousel)</p>
+              <p className="aad-banner-sub">
+                Add, edit, reorder, and pause multiple custom sponsored banners for Homepage ADV Space #1, ADV Space #2, or the Hero Carousel.
+              </p>
+            </div>
+            <span className="aad-active-badge">
+              {sponsoredBanners.filter((b) => b.active).length} Active / {sponsoredBanners.length} Total
+            </span>
+          </div>
+
+          {/* Existing Sponsored Banners List */}
+          {loadingSponsored ? (
+            <div className="aad-banner-ph">Loading sponsored banners…</div>
+          ) : sponsoredBanners.length === 0 ? (
+            <div className="aad-banner-ph">
+              No custom sponsored banners added yet. Use the form below to add your first rotating banner.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {sponsoredBanners.map((b, idx) => (
+                <div
+                  key={b.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 14,
+                    flexWrap: "wrap",
+                    padding: 12,
+                    borderRadius: 14,
+                    border: editingBannerId === b.id ? "1.5px solid #16a34a" : "1px solid rgba(0,0,0,0.08)",
+                    background: b.active ? "#fafdfb" : "#f9fafb",
+                    opacity: b.active ? 1 : 0.72,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 136,
+                      height: 76,
+                      borderRadius: 10,
+                      overflow: "hidden",
+                      background: "#fff",
+                      border: "1px solid #e5e7eb",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 4,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <img
+                      src={b.imageUrl}
+                      alt={b.title}
+                      style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                    />
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 200 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                      <strong style={{ fontSize: 14, color: "#111" }}>{b.title}</strong>
+                      <span className={b.active ? "aad-active-badge" : "aad-stopped-badge"}>
+                        {b.active ? "Active" : "Paused"}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: "3px 9px",
+                          borderRadius: 999,
+                          background: "#eff6ff",
+                          color: "#1d4ed8",
+                        }}
+                      >
+                        {SLOT_LABELS[b.slot]}
+                      </span>
+                    </div>
+                    <p style={{ margin: "0 0 4px", fontSize: 12.5, color: "#4b5563" }}>{b.subtitle}</p>
+                    <p style={{ margin: 0, fontSize: 11.5, color: "#6b7280", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <ExternalLink size={11} /> CTA: <strong>{b.ctaText}</strong> → {b.linkUrl}
+                    </p>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      title="Move up"
+                      disabled={idx === 0 || savingSponsored}
+                      onClick={() => moveSponsoredBanner(idx, -1)}
+                      className="aad-page-btn"
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      title="Move down"
+                      disabled={idx === sponsoredBanners.length - 1 || savingSponsored}
+                      onClick={() => moveSponsoredBanner(idx, 1)}
+                      className="aad-page-btn"
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingSponsored}
+                      onClick={() => startEditSponsored(b)}
+                      className="aad-btn aad-btn-paused"
+                    >
+                      <Pencil size={11} /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingSponsored}
+                      onClick={() => toggleSponsoredBanner(b.id)}
+                      className={`aad-btn ${b.active ? "aad-btn-paused" : "aad-btn-run"}`}
+                    >
+                      {b.active ? <><Pause size={11} /> Pause</> : <><Play size={11} /> Resume</>}
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete banner"
+                      disabled={savingSponsored}
+                      onClick={() => deleteSponsoredBanner(b.id)}
+                      className="aad-btn aad-btn-del"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Add / Edit Sponsored Banner Form */}
+          <div
+            style={{
+              borderTop: "1px solid #e5e7eb",
+              paddingTop: 16,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <p className="aad-banner-label" style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <ImageIcon size={14} color="#16a34a" />
+                {editingBannerId ? "Edit Sponsored Banner" : "Add New Sponsored Banner"}
+              </p>
+              {editingBannerId && (
+                <button
+                  type="button"
+                  onClick={resetSponsoredForm}
+                  className="aad-btn aad-btn-paused"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+              <div>
+                <p className="aad-banner-label">Banner Title</p>
+                <input
+                  className="aad-banner-input"
+                  placeholder="e.g. The Future Moves on Electric"
+                  value={sbTitle}
+                  disabled={savingSponsored}
+                  onChange={(e) => setSbTitle(e.target.value)}
+                />
+              </div>
+              <div>
+                <p className="aad-banner-label">Display Slot</p>
+                <select
+                  className="aad-banner-input"
+                  value={sbSlot}
+                  disabled={savingSponsored}
+                  onChange={(e) => setSbSlot(e.target.value as SponsoredBannerSlot)}
+                >
+                  <option value="both">{SLOT_LABELS.both}</option>
+                  <option value="slot1">{SLOT_LABELS.slot1}</option>
+                  <option value="slot2">{SLOT_LABELS.slot2}</option>
+                  <option value="all">{SLOT_LABELS.all}</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <p className="aad-banner-label">Subtitle / Description</p>
+              <input
+                className="aad-banner-input"
+                placeholder="Discover eco-certified solutions tailored for high-impact B2B procurement."
+                value={sbSubtitle}
+                disabled={savingSponsored}
+                onChange={(e) => setSbSubtitle(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+              <div>
+                <p className="aad-banner-label">CTA Button Text</p>
+                <input
+                  className="aad-banner-input"
+                  placeholder="Explore Offer"
+                  value={sbCtaText}
+                  disabled={savingSponsored}
+                  onChange={(e) => setSbCtaText(e.target.value)}
+                />
+              </div>
+              <div>
+                <p className="aad-banner-label">Click Link URL</p>
+                <input
+                  className="aad-banner-input"
+                  placeholder="/browse or https://..."
+                  value={sbLinkUrl}
+                  disabled={savingSponsored}
+                  onChange={(e) => setSbLinkUrl(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, alignItems: "end" }}>
+              <div>
+                <p className="aad-banner-label">Banner Image URL</p>
+                <input
+                  className="aad-banner-input"
+                  placeholder="https://example.com/sponsored-banner.webp"
+                  value={sbImageUrl}
+                  disabled={savingSponsored}
+                  onChange={(e) => {
+                    setSbImageUrl(e.target.value);
+                    setSbImagePreview(e.target.value);
+                    setSbImageFile(null);
+                  }}
+                />
+              </div>
+              <label className="aad-upload-zone" style={{ padding: "10px 14px" }} aria-disabled={savingSponsored}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={savingSponsored}
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setSbImageFile(file);
+                    setSbImagePreview(URL.createObjectURL(file));
+                  }}
+                />
+                {sbImageFile ? `Selected: ${sbImageFile.name}` : "Or upload banner image from device"}
+              </label>
+            </div>
+
+            {sbImagePreview && (
+              <img
+                src={sbImagePreview}
+                alt="Sponsored banner preview"
+                style={{
+                  width: "100%",
+                  maxHeight: 200,
+                  objectFit: "contain",
+                  background: "#f3faf5",
+                  borderRadius: 12,
+                  border: "1px solid #d1e7dd",
+                  padding: 8,
+                }}
+              />
+            )}
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={sbActive}
+                  onChange={(e) => setSbActive(e.target.checked)}
+                />
+                Active immediately on Homepage
+              </label>
+
+              <button
+                type="button"
+                onClick={handleSaveSponsoredBanner}
+                className="aad-banner-save"
+                disabled={savingSponsored}
+              >
+                {savingSponsored ? (
+                  <Loader2 size={15} className="aad-banner-spinner" />
+                ) : (
+                  <Plus size={15} />
+                )}
+                {savingSponsored
+                  ? "Saving…"
+                  : editingBannerId
+                    ? "Save Banner Changes"
+                    : "Add Sponsored Banner"}
+              </button>
+            </div>
+          </div>
+        </div>
 
         {/* Banner section */}
         <div className="aad-banner-card">

@@ -1,12 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, Fragment } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import Header from "../components/Header";
 import Footer from "../components/layouts/Footer";
 import { Check, Minus, X } from "lucide-react";
-
-type ButtonVariant = "primary" | "secondary" | "dark";
+import {
+  DEFAULT_PRICING_CONFIG,
+  type PricingButtonVariant,
+  type PricingConfig,
+} from "@/lib/pricingConfig";
 
 interface PricingCardProps {
   title: string;
@@ -14,8 +18,10 @@ interface PricingCardProps {
   subtitle: string;
   bestFor: string;
   ctaText: string;
-  buttonVariant: ButtonVariant;
+  ctaHref: string;
+  buttonVariant: PricingButtonVariant;
   isPopular?: boolean;
+  popularLabel?: string;
 }
 
 interface FeatureRowProps {
@@ -26,31 +32,54 @@ interface FeatureRowProps {
   val4: React.ReactNode;
 }
 
-export default function PricingClient() {
+function renderFeatureCell(raw: string): React.ReactNode {
+  const trimmed = (raw || "").trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "check" || lower === "yes_check" || lower === "✓") {
+    return <Check className="mx-auto text-[#0c6b58]" size={16} />;
+  }
+  if (lower === "minus" || lower === "-" || lower === "—") {
+    return <Minus className="mx-auto text-gray-300" size={16} />;
+  }
+  return trimmed;
+}
+
+export default function PricingClient({
+  initialConfig = DEFAULT_PRICING_CONFIG,
+}: {
+  initialConfig?: PricingConfig;
+}) {
+  const [config, setConfig] = useState<PricingConfig>(initialConfig);
   const [billingCycle, setBillingCycle] = useState<"quarterly" | "biannually" | "annually">("annually");
   const [audience, setAudience] = useState<"suppliers" | "buyers">("suppliers");
   const [showPopup, setShowPopup] = useState(false);
 
-  // Trigger popup 1.5 seconds after the page loads
+  // Keep client synced with latest admin updates if navigated via client-side router cache
   useEffect(() => {
+    let active = true;
+    fetch("/api/pricing", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (active && payload?.ok && payload.config) {
+          setConfig(payload.config);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Trigger popup 1.5 seconds after the page loads if enabled
+  useEffect(() => {
+    if (!config.popup.enabled) return;
     const timer = setTimeout(() => {
       setShowPopup(true);
     }, 1500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [config.popup.enabled]);
 
-  const pricingData = {
-    community: { quarterly: "Free", biannually: "Free", annually: "Free" },
-    verified: { quarterly: "₹2,400", biannually: "₹4,400", annually: "₹8,000" },
-    growth: { quarterly: "₹4,200", biannually: "₹8,000", annually: "₹15,000" },
-    impact: { quarterly: "₹10,000", biannually: "₹18,000", annually: "₹35,000" },
-  };
-
-  const getSubtitle = () => {
-    if (billingCycle === "quarterly") return "per quarter";
-    if (billingCycle === "biannually") return "per bi-annual";
-    return "per year";
-  };
+  const getSubtitle = () => config.billingSubtitles[billingCycle];
 
   return (
     <>
@@ -61,7 +90,7 @@ export default function PricingClient() {
         {/* ================= VALUE PROPOSITION / BENTO BOX WITH ANIMATED SVGS ================= */}
         <section className="mb-24 flex flex-col items-center w-full">
           <h1 className="text-3xl md:text-5xl font-bold text-gray-900 mb-8 text-center tracking-tight">
-            The green marketplace built for you.
+            {config.heroTitle}
           </h1>
 
           <div className="inline-flex bg-gray-800 p-1.5 rounded-full mb-10 shadow-md">
@@ -293,7 +322,7 @@ export default function PricingClient() {
         {/* ================= PRICING HEADER & TOGGLE ================= */}
         <section className="text-center space-y-4 flex flex-col items-center mb-12">
           <h2 className="text-2xl md:text-3xl font-semibold text-gray-900 mb-2">
-            Choose your growth plan
+            {config.sectionTitle}
           </h2>
           <div className="inline-flex items-center bg-white p-1 rounded-full border border-gray-200 shadow-sm flex-wrap justify-center">
             <button
@@ -304,7 +333,7 @@ export default function PricingClient() {
                   : "text-gray-500 hover:text-gray-900"
               }`}
             >
-              Quarterly
+              {config.billingLabels.quarterly}
             </button>
             <button
               onClick={() => setBillingCycle("biannually")}
@@ -314,7 +343,7 @@ export default function PricingClient() {
                   : "text-gray-500 hover:text-gray-900"
               }`}
             >
-              Bi-Annually
+              {config.billingLabels.biannually}
             </button>
             <button
               onClick={() => setBillingCycle("annually")}
@@ -324,46 +353,27 @@ export default function PricingClient() {
                   : "text-gray-500 hover:text-gray-900"
               }`}
             >
-              Annually (Save 20%)
+              {config.billingLabels.annually}
             </button>
           </div>
         </section>
 
         {/* ================= PRICING CARDS ================= */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full mb-12">
-          <PricingCard
-            title="Community"
-            price={pricingData.community[billingCycle]}
-            subtitle="Forever Free"
-            bestFor="New brands & discovery"
-            ctaText="Register Profile"
-            buttonVariant="secondary"
-          />
-          <PricingCard
-            title="Verified"
-            price={pricingData.verified[billingCycle]}
-            subtitle={getSubtitle()}
-            bestFor="SMEs needing credibility"
-            ctaText="Get Verified"
-            buttonVariant="primary"
-          />
-          <PricingCard
-            title="Growth"
-            price={pricingData.growth[billingCycle]}
-            subtitle={getSubtitle()}
-            bestFor="Active B2B suppliers"
-            ctaText="Grow Your Reach"
-            buttonVariant="primary"
-            isPopular
-          />
-          <PricingCard
-            title="Impact Partner"
-            price={pricingData.impact[billingCycle]}
-            subtitle={getSubtitle()}
-            bestFor="Established organizations"
-            ctaText="Become a Partner"
-            buttonVariant="dark"
-          />
+          {config.plans.map((plan) => (
+            <PricingCard
+              key={plan.id}
+              title={plan.title}
+              price={plan.prices[billingCycle]}
+              subtitle={plan.customSubtitle?.trim() ? plan.customSubtitle : getSubtitle()}
+              bestFor={plan.bestFor}
+              ctaText={plan.ctaText}
+              ctaHref={plan.ctaHref}
+              buttonVariant={plan.buttonVariant}
+              isPopular={plan.isPopular}
+              popularLabel={plan.popularLabel}
+            />
+          ))}
         </section>
 
         {/* ================= FEATURE COMPARISON TABLE ================= */}
@@ -376,63 +386,33 @@ export default function PricingClient() {
               <thead>
                 <tr className="border-b border-gray-200">
                   <th className="w-1/5 py-3 px-3 font-bold text-gray-900 text-sm">Features</th>
-                  <th className="w-1/5 py-3 px-3 font-bold text-center text-gray-900 text-sm">Community</th>
-                  <th className="w-1/5 py-3 px-3 font-bold text-center text-gray-900 text-sm">Verified</th>
-                  <th className="w-1/5 py-3 px-3 font-bold text-center text-gray-900 text-sm">Growth</th>
-                  <th className="w-1/5 py-3 px-3 font-bold text-center text-gray-900 text-sm">Impact Partner</th>
+                  {config.plans.map((plan) => (
+                    <th key={`th-${plan.id}`} className="w-1/5 py-3 px-3 font-bold text-center text-gray-900 text-sm">
+                      {plan.title}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="text-sm">
-                <tr>
-                  <td colSpan={5} className="py-2 px-3 font-bold text-white bg-[#0c6b58]">
-                    Visibility & Trust
-                  </td>
-                </tr>
-                <FeatureRow label="Search Ranking" val1="Standard" val2="Featured" val3="Featured" val4="Premium placement" />
-                <FeatureRow label="Trust Badge" val1={<Minus className="mx-auto text-gray-300" size={16} />} val2="Supplier Verified" val3="Supplier & Eco Verified" val4="Supplier & Eco Verified" />
-                <FeatureRow label="Directory Listing" val1="Basic" val2="Rich" val3="Rich" val4="Rich" />
-                <FeatureRow label="Profile Type" val1="Self-managed" val2="Claimed + Verified" val3="Claimed + Enhanced" val4="Premium Partner Profile" />
-                <FeatureRow label="Homepage Spotlight" val1="No" val2="No" val3="Limited rotation" val4="Included rotation" />
-                <FeatureRow label="Buyer Recommendations" val1="No" val2="Standard" val3="Priority" val4="Priority" />
-
-                <tr>
-                  <td colSpan={5} className="py-2 px-3 font-bold text-white bg-[#0c6b58] mt-4">
-                    Profile & Content
-                  </td>
-                </tr>
-                <FeatureRow label="Digital Profile" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-                <FeatureRow label="Company Bio" val1="Standard, source-based" val2="Vendor-written, up to 500 words" val3="Rich branded overview" val4="Full story + sustainability narrative" />
-                <FeatureRow label="Photo & Video Gallery" val1="Logo + 3 images" val2="Logo + 8 images" val3="Logo + 15 images + 1 video" val4="Gallery + video + downloadable assets" />
-                <FeatureRow label="Business Info" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-                <FeatureRow label="Trade Details" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-                <FeatureRow label="Sustainability Claims" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-                <FeatureRow label="Certifications Shown" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-
-                <tr>
-                  <td colSpan={5} className="py-2 px-3 font-bold text-white bg-[#0c6b58] mt-4">
-                    Leads & Growth
-                  </td>
-                </tr>
-                <FeatureRow label="Product Listings" val1="Unlimited" val2="Unlimited" val3="Unlimited" val4="Unlimited" />
-                <FeatureRow label="RFQ & Enquiries" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-                <FeatureRow label="Performance Analytics" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-
-                <tr>
-                  <td colSpan={5} className="py-2 px-3 font-bold text-white bg-[#0c6b58] mt-4">
-                    Support & Team
-                  </td>
-                </tr>
-                <FeatureRow label="Customer Support" val1="Email" val2="Priority email" val3="Priority Email & Call" val4="Account manager / quarterly review" />
-                <FeatureRow label="Renewal Alerts" val1={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val2={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-                <FeatureRow label="Team Seats" val1="1 admin" val2="2 users" val3="3 users" val4="10 users" />
-
-                <tr>
-                  <td colSpan={5} className="py-2 px-3 font-bold text-white bg-[#0c6b58] mt-4">
-                    Premium ESG Add-ons
-                  </td>
-                </tr>
-                <FeatureRow label="ESG Advisory" val1={<Minus className="mx-auto text-gray-300" size={16} />} val2={<Minus className="mx-auto text-gray-300" size={16} />} val3={<Minus className="mx-auto text-gray-300" size={16} />} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
-                <FeatureRow label="Certification Help" val1={<Minus className="mx-auto text-gray-300" size={16} />} val2={<Minus className="mx-auto text-gray-300" size={16} />} val3={<Check className="mx-auto text-[#0c6b58]" size={16}/>} val4={<Check className="mx-auto text-[#0c6b58]" size={16}/>} />
+                {config.featureGroups.map((group) => (
+                  <Fragment key={group.id}>
+                    <tr>
+                      <td colSpan={5} className="py-2 px-3 font-bold text-white bg-[#0c6b58]">
+                        {group.title}
+                      </td>
+                    </tr>
+                    {group.rows.map((row) => (
+                      <FeatureRow
+                        key={row.id}
+                        label={row.label}
+                        val1={renderFeatureCell(row.values[0])}
+                        val2={renderFeatureCell(row.values[1])}
+                        val3={renderFeatureCell(row.values[2])}
+                        val4={renderFeatureCell(row.values[3])}
+                      />
+                    ))}
+                  </Fragment>
+                ))}
               </tbody>
             </table>
           </div>
@@ -442,7 +422,7 @@ export default function PricingClient() {
       <Footer />
 
      {/* ================= 3D POPUP MODAL ================= */}
-      {showPopup && (
+      {config.popup.enabled && showPopup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 transition-opacity duration-300">
 
           <div className="relative w-full max-w-2xl bg-[#f4f1ea] rounded-3xl shadow-2xl p-6 md:p-8 overflow-visible">
@@ -458,23 +438,30 @@ export default function PricingClient() {
             {/* Content Area */}
             <div className="relative z-10 w-full md:w-1/2 pr-0 md:pr-4">
 
-              <div className="flex items-center gap-2 mb-4">
-                <div className="w-7 h-7 bg-white border border-[#0c6b58] rounded-md flex items-center justify-center text-[#0c6b58] font-bold text-xs">
-                  SG
-                </div>
-                <span className="font-bold text-gray-900 text-base tracking-tight">Sustainly Green</span>
+              <div className="flex items-center mb-4">
+                <Image
+                  src="/log.webp"
+                  alt="Sustainly Green"
+                  width={165}
+                  height={44}
+                  className="h-9 w-auto object-contain"
+                />
               </div>
 
               <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 leading-tight mb-1">
-                New to Sustainly Green?
+                {config.popup.heading}
               </h2>
               <h3 className="text-2xl md:text-3xl font-extrabold text-[#0c6b58] mb-6">
-                Talk to our experts
+                {config.popup.highlight}
               </h3>
 
-              <button className="bg-[#4ade80] hover:bg-[#22c55e] text-gray-900 font-bold py-3 px-6 rounded-full transition shadow-sm text-sm">
-                Schedule a free demo
-              </button>
+              <Link
+                href={config.popup.ctaHref || "/contact"}
+                onClick={() => setShowPopup(false)}
+                className="inline-block bg-[#4ade80] hover:bg-[#22c55e] text-gray-900 font-bold py-3 px-6 rounded-full transition shadow-sm text-sm"
+              >
+                {config.popup.ctaText}
+              </Link>
             </div>
 
             {/* 3D Overlapping Image - Anchored to the right side */}
@@ -494,18 +481,21 @@ export default function PricingClient() {
 
 /* ================= SUB-COMPONENTS ================= */
 
-function PricingCard({ title, price, subtitle, bestFor, ctaText, buttonVariant, isPopular = false }: PricingCardProps) {
-  const btnStyles: Record<ButtonVariant, string> = {
-    primary: "bg-[#0c6b58] text-white hover:brightness-95",
-    secondary: "bg-white text-gray-900 border border-gray-200 hover:bg-gray-50",
-    dark: "bg-[#0f172a] text-white hover:bg-gray-800",
-  };
-
+function PricingCard({
+  title,
+  price,
+  subtitle,
+  bestFor,
+  ctaText,
+  ctaHref,
+  isPopular = false,
+  popularLabel = "MOST POPULAR",
+}: PricingCardProps) {
   return (
     <div className={`relative bg-white rounded-xl border ${isPopular ? 'border-[#0c6b58] shadow-md' : 'border-gray-200'} p-5 flex flex-col`}>
       {isPopular && (
         <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[#0c6b58] text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider whitespace-nowrap">
-          MOST POPULAR
+          {popularLabel}
         </span>
       )}
       <div className="mb-3">
@@ -518,9 +508,13 @@ function PricingCard({ title, price, subtitle, bestFor, ctaText, buttonVariant, 
         </div>
         <p className="text-xs text-gray-500 mt-1">{subtitle}</p>
       </div>
-      <button className={`w-full rounded-full py-2.5 text-sm font-semibold transition ${btnStyles[buttonVariant]}`}>
+      <Link
+        href={ctaHref || "/contact"}
+        style={{ backgroundColor: "#0c6b58", color: "#ffffff" }}
+        className="w-full rounded-full py-2.5 text-sm font-semibold text-center transition hover:brightness-95"
+      >
         {ctaText}
-      </button>
+      </Link>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import CategorySelect from "./CategorySelect";
+import VerifiedSuppliersMegaMenu from "./VerifiedSuppliersMegaMenu";
 import { productHref, vendorHref } from "@/lib/slug";
 import {
   Bell,
@@ -46,6 +47,24 @@ export default function Header() {
   const [lastScrollY, setLastScrollY] = useState(0);
   const [openAccount, setOpenAccount] = useState(false);
   const [openMobile, setOpenMobile] = useState(false);
+  const [megaOpen, setMegaOpen] = useState(false);
+  const megaTimerRef = useRef<number | null>(null);
+
+  function openHeaderMega() {
+    if (megaTimerRef.current) window.clearTimeout(megaTimerRef.current);
+    setMegaOpen(true);
+  }
+
+  function scheduleCloseHeaderMega() {
+    if (megaTimerRef.current) window.clearTimeout(megaTimerRef.current);
+    megaTimerRef.current = window.setTimeout(() => setMegaOpen(false), 180);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (megaTimerRef.current) window.clearTimeout(megaTimerRef.current);
+    };
+  }, []);
 
   /* AUTH */
   const [authUser, setAuthUser] = useState<{ id: string; email?: string } | null>(null);
@@ -265,7 +284,13 @@ export default function Header() {
           </div>
 
           <div className="nav-links">
-            <Link href="/browse?type=vendor" className="nav-link active">
+            <Link
+              href="/browse?type=vendor"
+              className={`nav-link${megaOpen ? " active" : ""}`}
+              onMouseEnter={openHeaderMega}
+              onMouseLeave={scheduleCloseHeaderMega}
+              onFocus={openHeaderMega}
+            >
               Find Vendors
             </Link>
             <Link href="/categories" className="nav-link">
@@ -394,6 +419,13 @@ export default function Header() {
             </div>
           </div>
         )}
+        <VerifiedSuppliersMegaMenu
+          open={megaOpen}
+          onClose={() => setMegaOpen(false)}
+          onMouseEnter={openHeaderMega}
+          onMouseLeave={scheduleCloseHeaderMega}
+          categoryCount={Math.max(categories.length, 15)}
+        />
       </nav>
     </>
   );

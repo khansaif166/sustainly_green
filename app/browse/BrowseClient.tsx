@@ -7,11 +7,24 @@ import Link from "next/link";
 import Header from "../components/Header";
 import Footer from "../components/layouts/Footer";
 import BuyerRFQModal from "../components/ContactVendorModal";
+import HyperlocalMap from "../components/HyperlocalMap";
 import {
   fetchVendorStates,
   type PublicProduct,
   type PublicVendor,
 } from "@/lib/supabasePublic";
+import {
+  findNearestHub,
+  formatDistanceKm,
+  getHubByName,
+  haversineDistanceKm,
+  QUICK_SELECT_CITIES,
+  readStoredUserLocation,
+  resolvePlaceCoordinates,
+  saveStoredUserLocation,
+  USER_LOCATION_CHANGED_EVENT,
+  type UserLocation,
+} from "@/lib/geo";
 import { getVendorBadgeMeta } from "@/lib/vendorBadges";
 import { productHref, vendorHref } from "@/lib/slug";
 import { vendorWebsite } from "@/lib/vendorWebsite";
@@ -20,7 +33,7 @@ import {
   FiTool, FiUsers, FiMapPin, FiFilter, FiChevronDown,
   FiChevronUp, FiRefreshCw, FiExternalLink, FiSliders,
   FiHeart, FiCheckCircle, FiGlobe, FiMessageSquare, FiBookmark,
-  FiAlertTriangle, FiUser, FiLock, FiArrowUpRight // <-- Added these 4
+  FiAlertTriangle, FiUser, FiLock, FiArrowUpRight, FiMap, FiNavigation, FiCrosshair, FiLayers
 } from "react-icons/fi";
 import { HiOutlineSparkles, HiOutlineShieldCheck } from "react-icons/hi2";
 import { getValidSession } from "@/lib/supabaseAuth";
@@ -150,6 +163,99 @@ export default function BrowsePage({
   const [rfqProduct, setRfqProduct] = useState<Product | null>(null);
   // NEW: State for the Claim Login modal
   const [claimLoginVendor, setClaimLoginVendor] = useState<Vendor | null>(null);
+
+  // Hyperlocal visibility & interactive Map state
+  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
+  const [detectingLoc, setDetectingLoc] = useState(false);
+  const [showMap, setShowMap] = useState(
+    () => rawParams.get("view") === "map" || rawParams.get("nearme") === "1",
+  );
+  const [selectedMapVendorId, setSelectedMapVendorId] = useState<string | null>(null);
+  const [sortByNearest, setSortByNearest] = useState(false);
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setUserLocation(readStoredUserLocation());
+    });
+    function syncLoc() {
+      setUserLocation(readStoredUserLocation());
+    }
+    window.addEventListener(USER_LOCATION_CHANGED_EVENT, syncLoc);
+    return () => {
+      active = false;
+      window.removeEventListener(USER_LOCATION_CHANGED_EVENT, syncLoc);
+    };
+  }, []);
+
+  function detectUserLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    setDetectingLoc(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const hub = findNearestHub(coords);
+        const loc: UserLocation = {
+          lat: coords.lat,
+          lng: coords.lng,
+          city: hub.name,
+          state: hub.state,
+          label: `${hub.name}, ${hub.state}`,
+          source: "gps",
+        };
+        saveStoredUserLocation(loc);
+        setUserLocation(loc);
+        setSortByNearest(true);
+        setShowMap(true);
+        setDetectingLoc(false);
+      },
+      () => {
+        setDetectingLoc(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300_000 },
+    );
+  }
+
+  function selectHyperlocalCity(cityName: string) {
+    if (!cityName) {
+      saveStoredUserLocation(null);
+      setUserLocation(null);
+      setSortByNearest(false);
+      return;
+    }
+    const loc = getHubByName(cityName);
+    if (loc) {
+      saveStoredUserLocation(loc);
+      setUserLocation(loc);
+      setSortByNearest(true);
+    }
+  }
+
+  function focusVendorOnMap(vendorId: string) {
+    setSelectedMapVendorId(vendorId);
+    setShowMap(true);
+    requestAnimationFrame(() => {
+      mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  const vendorDistances = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!userLocation) return map;
+    for (const v of vendors) {
+      const coords = resolvePlaceCoordinates({
+        id: v.id,
+        city: v.city,
+        state: v.state,
+        location: v.location,
+      }, false);
+      if (coords) {
+        map.set(v.id, haversineDistanceKm(userLocation, coords));
+      }
+    }
+    return map;
+  }, [vendors, userLocation]);
 
   // NEW: Handler for the claim button
   async function handleClaimClick(e: React.MouseEvent, v: Vendor) {
@@ -415,15 +521,22 @@ export default function BrowsePage({
             {Array.isArray(p.listingType) ? p.listingType.join(", ") : p.listingType || "PRODUCT"}
           </p>
           <Link href={productHref(p.id, p.title)} style={{ textDecoration: "none" }}>
-            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#111", margin: 0, lineHeight: 1.2 }}>{p.title}</h3>
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#111", margin: 0, lineHeight: 1.25 }}>{p.title}</h3>
           </Link>
+
+          {/* Category arranged directly above Description */}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", width: "fit-content", background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: "6px", marginTop: "2px" }}>
+            <FiGrid size={10} />
+            <span>{categoryName}</span>
+          </div>
+
+          {p.description && (
+            <p style={{ fontSize: "12px", color: "#4b5563", margin: "2px 0 0", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+              {p.description.replace(/<[^>]+>/g, "")}
+            </p>
+          )}
           
-          <p style={{ fontSize: "11px", color: "#6b7280", margin: 0 }}>
-            <FiGrid size={10} style={{ marginRight: 4, display: "inline-block", verticalAlign: "middle" }}/> 
-            <span style={{ verticalAlign: "middle" }}>{categoryName}</span>
-          </p>
-          
-          <p style={{ fontSize: "11px", color: "#6b7280", margin: 0 }}>
+          <p style={{ fontSize: "11px", color: "#6b7280", margin: "2px 0 0" }}>
             <FiUsers size={10} style={{ marginRight: 4, display: "inline-block", verticalAlign: "middle" }}/> 
             <span style={{ verticalAlign: "middle" }}>{vendorName}</span>
           </p>
@@ -558,6 +671,8 @@ export default function BrowsePage({
     // Formatting Location
     const locationParts = [v.city, v.state, v.country].filter(Boolean);
     const locationString = locationParts.length > 0 ? locationParts.join(", ") : v.location || "Location not specified";
+    const distanceKm = vendorDistances.get(v.id);
+    const hasCoords = Boolean(resolvePlaceCoordinates({ id: v.id, city: v.city, state: v.state, location: v.location }, false));
 
     
     if (viewMode !== "grid") {
@@ -577,7 +692,7 @@ export default function BrowsePage({
           {/* Vertical left color bar indicating status */}
           <div style={{ width: "6px", background: isUnclaimed ? "#fcd34d" : "#10b981", flexShrink: 0 }} />
           
-          <div style={{ display: "flex", gap: "16px", padding: "16px", width: "100%", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: "16px", padding: "16px", width: "100%", alignItems: "center", flexWrap: "wrap" }}>
             <div className="bs-vc-logo" style={{ 
               width: 72, height: 72, fontSize: 20, flexShrink: 0, borderRadius: 12, 
               background: isUnclaimed ? "#fffbeb" : "#15803d",
@@ -588,8 +703,8 @@ export default function BrowsePage({
               {v.logoUrl ? <img src={v.logoUrl} alt={vt(v.companyName)} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 12 }} /> : logoInitials(v)}
             </div>
             
-            <div className="bs-row-body" style={{ display: "flex", flexDirection: "column", justifyContent: "center", flex: 1 }}>
-             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+            <div className="bs-row-body" style={{ display: "flex", flexDirection: "column", justifyContent: "center", flex: 1, minWidth: 220 }}>
+             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px", flexWrap: "wrap" }}>
                 <h3 className="bs-row-title" style={{ margin: 0, fontSize: "17px", fontWeight: 800 }}>{vt(v.companyName, "Unnamed Vendor")}</h3>
                 {isUnclaimed ? (
                   <span style={{ fontSize: "10px", fontWeight: 700, color: "#b45309", background: "#fef3c7", padding: "3px 10px", borderRadius: "50px", border: "1px solid #fcd34d", display: "flex", alignItems: "center", gap: "4px" }}>
@@ -600,16 +715,14 @@ export default function BrowsePage({
                     <FiCheckCircle size={12} /> VERIFIED BUSINESS
                   </span>
                 )}
-                
-                {!isUnclaimed && v.category && (
-                  <span style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", fontSize: "11px", fontWeight: 600, padding: "3px 10px", borderRadius: "6px" }}>
-                    {vt(v.category)}
+                {distanceKm !== undefined && (
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", padding: "2px 8px", borderRadius: "999px", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                    <FiNavigation size={11} /> {formatDistanceKm(distanceKm)}
                   </span>
                 )}
               </div>
               
-              <div style={{ display: "flex", alignItems: "center", gap: "12px", fontSize: "13px", color: "#6b7280", marginBottom: "8px" }}>
-                {isUnclaimed && v.category && <span style={{ display: "flex", alignItems: "center", gap: "4px" }}><FiGrid size={13} /> {vt(v.category)}</span>}
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", fontSize: "13px", color: "#6b7280", marginBottom: "8px", flexWrap: "wrap" }}>
                 {locationString && <span style={{ display: "flex", alignItems: "center", gap: "4px" }}><FiMapPin size={13} /> {locationString}</span>}
                 
                 {!isUnclaimed && v.approved && (
@@ -618,6 +731,15 @@ export default function BrowsePage({
                   </span>
                 )}
               </div>
+
+              {/* Category cleanly arranged above Description */}
+              {v.category && (
+                <div style={{ marginBottom: "6px" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", fontSize: "11.5px", fontWeight: 700, padding: "3px 10px", borderRadius: "6px" }}>
+                    <FiGrid size={11} /> {vt(v.category)}
+                  </span>
+                </div>
+              )}
               
               {v.description && (
                 <p className="bs-card-desc" style={{ margin: 0, color: "#4b5563", fontSize: "13px", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.55 }}>
@@ -657,24 +779,36 @@ export default function BrowsePage({
               )}
             </div>
 
-            <div className="bs-row-right" style={{ justifyContent: "center", width: "160px", gap: "8px" }}>
+            <div className="bs-row-right" style={{ justifyContent: "center", width: "164px", gap: "8px" }}>
               {isUnclaimed ? (
                 <button 
                   onClick={(e) => { e.preventDefault(); handleClaimClick(e, v); }} 
-                  style={{ width: "100%", background: "transparent", color: "#b45309", border: "1px solid #d97706", padding: "10px", borderRadius: "8px", fontSize: "12px", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "4px", transition: "all 0.2s" }}
+                  style={{ width: "100%", background: "transparent", color: "#b45309", border: "1px solid #d97706", padding: "9px", borderRadius: "8px", fontSize: "12px", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "4px", transition: "all 0.2s" }}
                   onMouseOver={(e) => e.currentTarget.style.background = "#fffbeb"} 
                   onMouseOut={(e) => e.currentTarget.style.background = "transparent"}
                 >
                   Claim <FiArrowUpRight size={14} />
                 </button>
               ) : (
-                <button style={{ width: "100%", background: "#14532d", color: "#fff", border: "none", borderRadius: "8px", padding: "10px", fontSize: "12px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", cursor: "pointer", transition: "background 0.2s" }} onMouseOver={e => e.currentTarget.style.background = "#064e3b"} onMouseOut={e => e.currentTarget.style.background = "#14532d"} onClick={(e) => { e.preventDefault(); }}>
+                <Link href={`${vendorHref(v.id, v.slug)}?contact=true`} style={{ width: "100%", background: "#14532d", color: "#fff", border: "none", borderRadius: "8px", padding: "9px", fontSize: "12px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", textDecoration: "none", transition: "background 0.2s" }}>
                   <FiMessageSquare size={13} /> Send Inquiry
-                </button>
+                </Link>
               )}
-              <Link href={vendorHref(v.id, v.slug)} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", color: "#374151", border: "1px solid #d1d5db", padding: "10px", borderRadius: "8px", fontSize: "12px", fontWeight: 700, textDecoration: "none", transition: "background 0.2s" }} onMouseOver={(e) => e.currentTarget.style.background = "#f9fafb"} onMouseOut={(e) => e.currentTarget.style.background = "transparent"}>
-                View Profile
-              </Link>
+              <div style={{ display: "flex", gap: "6px", width: "100%" }}>
+                <Link href={vendorHref(v.id, v.slug)} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", color: "#374151", border: "1px solid #d1d5db", padding: "8px", borderRadius: "8px", fontSize: "12px", fontWeight: 700, textDecoration: "none", transition: "background 0.2s" }}>
+                  View Profile
+                </Link>
+                {hasCoords && (
+                  <button
+                    type="button"
+                    title="Show business location & route on map"
+                    onClick={() => focusVendorOnMap(v.id)}
+                    style={{ width: 36, display: "flex", alignItems: "center", justifyContent: "center", background: selectedMapVendorId === v.id ? "#ecfdf5" : "#fff", color: "#15803d", border: "1px solid #bbf7d0", borderRadius: "8px", cursor: "pointer" }}
+                  >
+                    <FiMap size={14} />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -687,13 +821,20 @@ export default function BrowsePage({
       return (
         <div className="bs-vendor-card" style={{ background: "#f4f5f6", borderColor: "#e5e7eb", display: "flex", flexDirection: "column" }}>
           {/* Top Bar */}
-          <div style={{ padding: "16px 16px 0", display: "flex", alignItems: "center", gap: "8px", color: "#6b7280", fontSize: "11px", fontWeight: 700, letterSpacing: "0.03em" }}>
-            <FiAlertTriangle size={14} /> UNCLAIMED LISTING
+          <div style={{ padding: "14px 16px 0", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", color: "#6b7280", fontSize: "11px", fontWeight: 700, letterSpacing: "0.03em" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <FiAlertTriangle size={14} /> UNCLAIMED LISTING
+            </span>
+            {distanceKm !== undefined && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: 700, color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", padding: "2px 8px", borderRadius: "999px" }}>
+                <FiNavigation size={10} /> {formatDistanceKm(distanceKm)}
+              </span>
+            )}
           </div>
 
           <div className="bs-vc-main" style={{ paddingTop: "12px", display: "flex", flexDirection: "column", flex: 1 }}>
             {/* Logo and Name */}
-            <div className="bs-vc-header-row" style={{ alignItems: 'center', gap: "14px", marginBottom: "16px" }}>
+            <div className="bs-vc-header-row" style={{ alignItems: 'center', gap: "14px", marginBottom: "12px" }}>
               <div className="bs-vc-logo-box" style={{ background: "#e5e7eb", color: "#374151", border: "none", borderRadius: "14px", width: "54px", height: "54px", fontSize: "18px", fontWeight: 800 }}>
                 {v.logoUrl ? <img src={v.logoUrl} alt={vt(v.companyName)} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 14 }} /> : logoInitials(v)}
               </div>
@@ -705,6 +846,15 @@ export default function BrowsePage({
               </div>
             </div>
 
+            {/* Category arranged directly above Description */}
+            {v.category && (
+              <div style={{ marginBottom: "10px" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", background: "#ffffff", border: "1px solid #d1d5db", color: "#374151", fontSize: "11.5px", fontWeight: 700, padding: "4px 10px", borderRadius: "6px" }}>
+                  <FiGrid size={11} /> {vt(v.category)}
+                </span>
+              </div>
+            )}
+
             {/* Description */}
             {v.description && (
               <p className="bs-vc-desc" style={{ fontSize: "13px", color: "#374151", marginBottom: "14px", lineHeight: 1.5 }}>
@@ -712,7 +862,7 @@ export default function BrowsePage({
               </p>
             )}
 
-            {/* Categories / Tags */}
+            {/* Subcategories / Tags */}
             {(v.subCategories || []).length > 0 && (
               <div className="bs-vc-tags-row" style={{ marginBottom: "16px", gap: "8px" }}>
                 {v.subCategories!.slice(0, 3).map((item, i) => (
@@ -740,56 +890,77 @@ export default function BrowsePage({
               <button onClick={(e) => handleClaimClick(e, v)} style={{ background: "transparent", border: "1px solid #d97706", color: "#b45309", borderRadius: "8px", padding: "10px", fontSize: "13px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", cursor: "pointer", transition: "all 0.2s" }} onMouseOver={(e) => e.currentTarget.style.background = "#fffbeb"} onMouseOut={(e) => e.currentTarget.style.background = "transparent"}>
                 Claim this business <FiArrowUpRight size={16} />
               </button>
-              <Link href={vendorHref(v.id, v.slug)} style={{ background: "transparent", color: "#374151", border: "none", padding: "10px", fontSize: "13px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", cursor: "pointer", borderRadius: "8px", transition: "background 0.2s" }} onMouseOver={(e) => e.currentTarget.style.background = "#e5e7eb"} onMouseOut={(e) => e.currentTarget.style.background = "transparent"}>
-                View Profile
-              </Link>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <Link href={vendorHref(v.id, v.slug)} style={{ flex: 1, background: "transparent", color: "#374151", border: "none", padding: "10px", fontSize: "13px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", cursor: "pointer", borderRadius: "8px", transition: "background 0.2s" }} onMouseOver={(e) => e.currentTarget.style.background = "#e5e7eb"} onMouseOut={(e) => e.currentTarget.style.background = "transparent"}>
+                  View Profile
+                </Link>
+                {hasCoords && (
+                  <button
+                    type="button"
+                    onClick={() => focusVendorOnMap(v.id)}
+                    title="View location & route on map"
+                    style={{ display: "inline-flex", alignItems: "center", gap: "5px", padding: "8px 12px", borderRadius: "8px", border: "1px solid #d1d5db", background: "#fff", color: "#374151", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}
+                  >
+                    <FiMap size={13} /> Map
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
       );
     }
 
-    // --- GRID MODE: VERIFIED CARD REDESIGN ---
+    // --- GRID MODE: VERIFIED CARD REDESIGN (Category arranged above Description) ---
     return (
-      <div className="bs-vendor-card" style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "14px", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div className="bs-vendor-card" style={{ background: "#fff", border: selectedMapVendorId === v.id ? "1.5px solid #16a34a" : "1px solid #e5e7eb", borderRadius: "14px", display: "flex", flexDirection: "column", overflow: "hidden" }}>
         
-        {/* Top Bar with separate pills */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 16px 0" }}>
+        {/* Top Bar with Verified Badge + Distance Pill (Category moved above Description) */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", padding: "14px 16px 0", flexWrap: "wrap" }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", background: "#dcfce7", color: "#166534", fontSize: "10px", fontWeight: 700, padding: "4px 10px", borderRadius: "50px", textTransform: "uppercase" }}>
             <FiCheckCircle size={12} /> VERIFIED BUSINESS
           </span>
-          {v.category && (
-            <span style={{ display: "inline-flex", alignItems: "center", background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", fontSize: "11px", fontWeight: 600, padding: "3px 10px", borderRadius: "6px" }}>
-              {vt(v.category)}
+          {distanceKm !== undefined && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", fontSize: "10.5px", fontWeight: 700, padding: "3px 9px", borderRadius: "999px" }}>
+              <FiNavigation size={10} /> {formatDistanceKm(distanceKm)}
             </span>
           )}
         </div>
 
-        <div className="bs-vc-main" style={{ display: "flex", flexDirection: "column", flex: 1, padding: "16px 0 0" }}>
+        <div className="bs-vc-main" style={{ display: "flex", flexDirection: "column", flex: 1, padding: "14px 0 0" }}>
           
           {/* Header Row: Logo & Name */}
-          <div style={{ display: "flex", gap: "14px", padding: "0 16px 16px", alignItems: "center" }}>
-            <div style={{ width: "56px", height: "56px", borderRadius: "10px", background: "#15803d", color: "#fff", fontSize: "18px", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <div style={{ display: "flex", gap: "14px", padding: "0 16px 12px", alignItems: "center" }}>
+            <div style={{ width: "54px", height: "54px", borderRadius: "10px", background: "#15803d", color: "#fff", fontSize: "18px", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden" }}>
               {v.logoUrl ? <img src={v.logoUrl} alt={vt(v.companyName)} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "10px" }} /> : logoInitials(v)}
             </div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <h3 style={{ fontSize: "17px", fontWeight: 800, color: "#111", margin: "0 0 4px", lineHeight: 1.2 }}>{vt(v.companyName, "Unnamed Vendor")}</h3>
-              <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "13px", color: "#6b7280" }}>
-                <FiMapPin size={13} /> {locationString}
+              <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12.5px", color: "#6b7280" }}>
+                <FiMapPin size={13} style={{ flexShrink: 0 }} /> <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{locationString}</span>
               </div>
             </div>
           </div>
 
           {/* Shield Trust Badge */}
           {v.approved && (
-            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: 700, color: "#15803d", padding: "0 16px", marginBottom: "14px" }}>
-              <HiOutlineShieldCheck size={18} /> GST & Address Verified
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12.5px", fontWeight: 700, color: "#15803d", padding: "0 16px", marginBottom: "10px" }}>
+              <HiOutlineShieldCheck size={17} /> GST & Address Verified
+            </div>
+          )}
+
+          {/* Category arranged directly above Description */}
+          {v.category && (
+            <div style={{ padding: "0 16px", marginBottom: "8px" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", fontSize: "11.5px", fontWeight: 700, padding: "4px 10px", borderRadius: "7px" }}>
+                <FiGrid size={11} /> {vt(v.category)}
+              </span>
             </div>
           )}
 
           {/* Description */}
           {v.description && (
-            <p style={{ fontSize: "13px", color: "#4b5563", lineHeight: 1.55, margin: "0 16px 16px", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+            <p style={{ fontSize: "13px", color: "#4b5563", lineHeight: 1.55, margin: "0 16px 14px", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
               {vt(v.description).replace(/<[^>]+>/g, "").slice(0, 110)}…
             </p>
           )}
@@ -797,7 +968,7 @@ export default function BrowsePage({
           <div style={{ flex: 1 }}></div> {/* Spacer */}
 
           {/* Stats Grid (3 Columns) */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", borderTop: "1px solid #f3f4f6", borderBottom: "1px solid #f3f4f6", padding: "16px 0", margin: "0 16px 16px", textAlign: "center" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", borderTop: "1px solid #f3f4f6", borderBottom: "1px solid #f3f4f6", padding: "14px 0", margin: "0 16px 14px", textAlign: "center" }}>
             <div style={{ borderRight: "1px solid #f3f4f6", display: "flex", flexDirection: "column", gap: "4px" }}>
               <span style={{ fontSize: "16px", fontWeight: 800, color: "#111" }}>{v.productCount ? `${v.productCount}+` : '0'}</span>
               <span style={{ fontSize: "11px", color: "#6b7280", fontWeight: 600 }}>Active Products</span>
@@ -813,26 +984,43 @@ export default function BrowsePage({
           </div>
 
           {/* Actions */}
-          <div style={{ display: "flex", gap: "10px", padding: "0 16px 16px" }}>
-            <button style={{ flex: 1, background: "#14532d", color: "#fff", border: "none", borderRadius: "8px", padding: "10px", fontSize: "13px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", cursor: "pointer", transition: "background 0.2s" }} onMouseOver={e => e.currentTarget.style.background = "#064e3b"} onMouseOut={e => e.currentTarget.style.background = "#14532d"} onClick={(e) => { e.preventDefault(); }}>
-              <FiMessageSquare size={14} /> Send Inquiry
-            </button>
-            <Link href={vendorHref(v.id, v.slug)} style={{ flex: 1, background: "#fff", color: "#374151", border: "1px solid #d1d5db", borderRadius: "8px", padding: "10px", fontSize: "13px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", transition: "background 0.2s" }} onMouseOver={e => e.currentTarget.style.background = "#f9fafb"} onMouseOut={e => e.currentTarget.style.background = "#fff"}>
+          <div style={{ display: "flex", gap: "8px", padding: "0 16px 16px" }}>
+            <Link href={`${vendorHref(v.id, v.slug)}?contact=true`} style={{ flex: 1, background: "#14532d", color: "#fff", border: "none", borderRadius: "8px", padding: "10px 8px", fontSize: "12.5px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", textDecoration: "none", transition: "background 0.2s" }}>
+              <FiMessageSquare size={13} /> Send Inquiry
+            </Link>
+            <Link href={vendorHref(v.id, v.slug)} style={{ flex: 1, background: "#fff", color: "#374151", border: "1px solid #d1d5db", borderRadius: "8px", padding: "10px 8px", fontSize: "12.5px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", transition: "background 0.2s" }}>
               View Profile
             </Link>
+            {hasCoords && (
+              <button
+                type="button"
+                onClick={() => focusVendorOnMap(v.id)}
+                title="Show route from your location on map"
+                style={{ width: "40px", flexShrink: 0, background: selectedMapVendorId === v.id ? "#ecfdf5" : "#fff", color: "#15803d", border: "1px solid #bbf7d0", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+              >
+                <FiMap size={15} />
+              </button>
+            )}
           </div>
 
         </div>
       </div>
     );
-  };  const items = type === "Vendor" ? vendors : products;
+  };
+  const items = type === "Vendor" ? vendors : products;
   const isEmpty = !loading && !loadError && items.length === 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const safePage = Math.min(currentPage, totalPages);
- const pageStart = (safePage - 1) * pageSize;
+  const pageStart = (safePage - 1) * pageSize;
   const pageEnd = pageStart + items.length;
-  const visibleVendors = vendors;
+  const visibleVendors = useMemo(() => {
+    if (!sortByNearest || !userLocation) return vendors;
+    return [...vendors].sort(
+      (a, b) => (vendorDistances.get(a.id) ?? 999999) - (vendorDistances.get(b.id) ?? 999999),
+    );
+  }, [vendors, sortByNearest, userLocation, vendorDistances]);
   const visibleProducts = products;
+  const selectedCategoryObj = categories.find((c) => c.id === categoryId);
   
   const pageNumbers = useMemo(() => {
     const windowSize = 5;
@@ -874,10 +1062,10 @@ export default function BrowsePage({
         /* ── BASE ── */
         .bs-page { min-height: 100vh; background: #f6f7f5; max-width: 100%; overflow-x: hidden; }
 
-        /* ── NEW HERO REDESIGN ── */
+        /* ── NEW HERO REDESIGN (Space Adjusted) ── */
         .bs-hero {
           background: #fdf9f1;
-          padding: 48px 24px;
+          padding: 22px 24px 20px;
           position: relative;
           overflow: hidden;
           border-bottom: 1px solid #e5e7eb;
@@ -901,34 +1089,34 @@ export default function BrowsePage({
         .bs-hero-inner {
           max-width: 1240px; margin: 0 auto;
           position: relative; z-index: 1;
-          display: flex; flex-wrap: wrap; gap: 40px;
+          display: flex; flex-wrap: wrap; gap: 24px;
           align-items: center; justify-content: space-between;
         }
         .bs-hero-left {
-          flex: 1 1 450px;
+          flex: 1 1 420px;
           max-width: 540px;
         }
         .bs-hero-right {
-          display: flex; gap: 16px;
+          display: flex; gap: 14px;
           flex-wrap: wrap; justify-content: flex-end;
           flex: 1 1 auto;
         }
         
         .bs-back {
           display: inline-flex; align-items: center; gap: 6px;
-          color: #6b7280; font-size: 13px; font-weight: 600;
-          text-decoration: none; margin-bottom: 16px;
+          color: #6b7280; font-size: 12.5px; font-weight: 600;
+          text-decoration: none; margin-bottom: 8px;
           transition: color .2s;
         }
         .bs-back:hover { color: #111; }
         .bs-hero-h {
-          font-size: clamp(28px, 3.5vw, 40px); font-weight: 800;
-          color: #111827; margin: 0 0 8px;
+          font-size: clamp(26px, 3vw, 34px); font-weight: 800;
+          color: #111827; margin: 0 0 4px;
           letter-spacing: -0.03em; line-height: 1.1;
         }
         .bs-hero-sub {
-          font-size: 15px; color: #4b5563; font-weight: 500;
-          margin: 0 0 28px;
+          font-size: 14px; color: #4b5563; font-weight: 500;
+          margin: 0 0 14px;
         }
 
         /* search */
@@ -936,7 +1124,7 @@ export default function BrowsePage({
           display: flex; align-items: center; gap: 12px;
           background: #fff;
           border: 1px solid #d1d5db;
-          border-radius: 50px; padding: 12px 20px;
+          border-radius: 50px; padding: 10px 18px;
           box-shadow: 0 8px 24px rgba(0,0,0,0.04);
           width: 100%;
           transition: border-color .2s, box-shadow .2s;
@@ -948,7 +1136,7 @@ export default function BrowsePage({
         .bs-search-icon { color: #6b7280; flex-shrink: 0; }
         .bs-search-in {
           flex: 1; background: none; border: none; outline: none;
-          color: #111; font-size: 15px; font-weight: 500; font-family: inherit;
+          color: #111; font-size: 14.5px; font-weight: 500; font-family: inherit;
           min-width: 0;
         }
         .bs-search-in::placeholder { color: #9ca3af; font-weight: 400; }
@@ -961,10 +1149,10 @@ export default function BrowsePage({
         .bs-search-clear:hover { background: #e5e7eb; color: #111; }
 
         /* type tabs */
-        .bs-tabs { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+        .bs-tabs { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
         .bs-tab {
           display: inline-flex; align-items: center; gap: 6px;
-          padding: 8px 20px; border-radius: 50px; font-size: 13px; font-weight: 700;
+          padding: 7px 18px; border-radius: 50px; font-size: 13px; font-weight: 700;
           border: 1.5px solid #d1d5db;
           background: #fff; color: #4b5563;
           box-shadow: 0 2px 4px rgba(0,0,0,0.02);
@@ -975,12 +1163,12 @@ export default function BrowsePage({
 
         /* ── PROMO CARDS (Right Side Hero) ── */
         .promo-card {
-          width: 175px; height: 240px;
-          border-radius: 18px; padding: 22px 16px 16px;
+          width: 168px; height: 192px;
+          border-radius: 16px; padding: 18px 14px 14px;
           position: relative; display: flex; flex-direction: column;
-          color: #fff; text-decoration: none;
-          box-shadow: 0 12px 30px rgba(0,0,0,0.08);
-          overflow: hidden; transition: transform .3s ease, box-shadow .3s ease;
+          color: #fff; text-decoration: none; cursor: pointer; border: none; text-align: left;
+          box-shadow: 0 10px 24px rgba(0,0,0,0.08);
+          overflow: hidden; transition: transform .25s ease, box-shadow .25s ease;
         }
         .promo-card:hover {
           transform: translateY(-5px);
@@ -1027,10 +1215,216 @@ export default function BrowsePage({
 
         /* ── CONTENT WRAP ── */
         .bs-wrap {
-          max-width: 1200px; margin: 0 auto;
-          padding: 28px 24px 72px;
-          display: flex; gap: 24px; align-items: flex-start;
+          max-width: 1240px; margin: 0 auto;
+          padding: 18px 24px 64px;
+          display: flex; gap: 22px; align-items: flex-start;
           min-width: 0; width: 100%;
+        }
+
+        /* ── TOP SUBCATEGORIES / CATEGORY ICON STRIP ── */
+        .bs-top-taxonomy {
+          background: #ffffff;
+          border: 1px solid #e2ebe5;
+          border-radius: 16px;
+          padding: 14px 16px;
+          margin-bottom: 16px;
+          box-shadow: 0 4px 14px rgba(10, 42, 24, 0.04);
+        }
+        .bs-top-tax-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          margin-bottom: 12px;
+        }
+        .bs-top-tax-title {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          font-size: 13px;
+          font-weight: 800;
+          color: #10241b;
+          margin: 0;
+        }
+        .bs-top-tax-clear {
+          font-size: 12px;
+          font-weight: 700;
+          color: #15803d;
+          background: none;
+          border: none;
+          cursor: pointer;
+          padding: 0;
+        }
+        .bs-top-tax-clear:hover {
+          text-decoration: underline;
+        }
+        .bs-top-tax-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+          gap: 10px;
+        }
+        .bs-tax-tile {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: flex-start;
+          gap: 7px;
+          padding: 10px 8px;
+          border-radius: 12px;
+          border: 1.5px solid #e6eee8;
+          background: #f9fbfa;
+          color: #1f2937;
+          cursor: pointer;
+          text-align: center;
+          font-family: inherit;
+          transition: all 160ms ease;
+        }
+        .bs-tax-tile:hover {
+          border-color: #86efac;
+          background: #f0fdf4;
+          transform: translateY(-2px);
+        }
+        .bs-tax-tile.is-active {
+          border-color: #16a34a;
+          background: #ecfdf5;
+          color: #065f46;
+          box-shadow: 0 6px 14px rgba(22, 163, 74, 0.14);
+        }
+        .bs-tax-avatar {
+          width: 48px;
+          height: 48px;
+          border-radius: 50%;
+          background: #ffffff;
+          border: 1px solid #d5e6db;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+          color: #15803d;
+          font-size: 15px;
+          font-weight: 800;
+          flex-shrink: 0;
+        }
+        .bs-tax-tile.is-active .bs-tax-avatar {
+          border-color: #16a34a;
+          background: #dcfce7;
+        }
+        .bs-tax-avatar img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+        .bs-tax-name {
+          font-size: 11.5px;
+          font-weight: 700;
+          line-height: 1.25;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+        .bs-ptype-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 7px;
+          margin-top: 12px;
+          padding-top: 10px;
+          border-top: 1px dashed #e5e7eb;
+        }
+        .bs-ptype-pill {
+          padding: 5px 12px;
+          border-radius: 999px;
+          border: 1px solid #d1dfd6;
+          background: #ffffff;
+          color: #374151;
+          font-size: 11.5px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 140ms ease;
+        }
+        .bs-ptype-pill:hover {
+          border-color: #16a34a;
+          color: #15803d;
+        }
+        .bs-ptype-pill.is-active {
+          background: #16a34a;
+          border-color: #16a34a;
+          color: #ffffff;
+        }
+
+        /* ── HYPERLOCAL BAR & MAP PANEL ── */
+        .bs-hyperlocal-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          flex-wrap: wrap;
+          padding: 12px 14px;
+          margin-bottom: 16px;
+          border-radius: 14px;
+          background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%);
+          border: 1px solid #cde8d7;
+        }
+        .bs-hl-left {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .bs-hl-right {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .bs-hl-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 7px 13px;
+          border-radius: 999px;
+          border: 1px solid #bbf7d0;
+          background: #ffffff;
+          color: #065f46;
+          font-size: 12.5px;
+          font-weight: 700;
+          cursor: pointer;
+          font-family: inherit;
+          transition: all 150ms ease;
+        }
+        .bs-hl-btn:hover {
+          background: #16a34a;
+          color: #ffffff;
+          border-color: #16a34a;
+        }
+        .bs-hl-btn-primary {
+          background: #0b3d24;
+          border-color: #0b3d24;
+          color: #ffffff;
+        }
+        .bs-hl-btn-primary:hover {
+          background: #15803d;
+          border-color: #15803d;
+        }
+        .bs-hl-btn-active {
+          background: #16a34a;
+          border-color: #16a34a;
+          color: #ffffff;
+        }
+        .bs-hl-select {
+          height: 34px;
+          padding: 0 12px;
+          border-radius: 999px;
+          border: 1px solid #cbd5e1;
+          background: #ffffff;
+          color: #111827;
+          font-size: 12.5px;
+          font-weight: 600;
+          cursor: pointer;
+          font-family: inherit;
+        }
+        .bs-map-panel {
+          margin-bottom: 18px;
         }
 
         /* ── SIDEBAR ── */
@@ -1674,34 +2068,31 @@ export default function BrowsePage({
             <div className="bs-hero-right">
               
               {/* Card 1: Blue */}
-              <div className="promo-card promo-blue">
+              <Link href="/buyer/rfq/new" className="promo-card promo-blue">
                  <div className="promo-badge-wrap">100%<br/>Certified</div>
                  <h3>Bulk Sourcing</h3>
                  <p>Get Quick Quotes</p>
                  <FiPackage className="promo-icon-bg" />
                  <div className="promo-btn">Get Quotes</div>
-              </div>
+              </Link>
 
               {/* Card 2: Green */}
-              <div className="promo-card promo-green">
+              <button type="button" onClick={() => changeBrowseType("Vendor")} className="promo-card promo-green">
                  <div className="promo-badge-wrap">100%<br/>Certified</div>
                  <h3>VERIFIED Vendors</h3>
                  <p>Discover Sustainable Brands</p>
                  <FiUsers className="promo-icon-bg" />
                  <div className="promo-btn">Browse Vendors</div>
-              </div>
+              </button>
 
               {/* Card 3: Orange */}
-              <div className="promo-card promo-orange">
-   <div className="promo-badge-wrap">100%<br/>Certified</div>
-   <h3>ESG & Green Services</h3>
-   <p>Best Rates & Estimates</p>
-   
-   {/* Replace <FiTool /> with <FiAward /> or <FaCertificate /> */}
-   <FiAward className="promo-icon-bg" />
-   
-   <div className="promo-btn">Explore Services</div>
-</div>
+              <button type="button" onClick={() => changeBrowseType("Service")} className="promo-card promo-orange">
+                 <div className="promo-badge-wrap">100%<br/>Certified</div>
+                 <h3>ESG &amp; Green Services</h3>
+                 <p>Best Rates &amp; Estimates</p>
+                 <FiAward className="promo-icon-bg" />
+                 <div className="promo-btn">Explore Services</div>
+              </button>
 
             </div>
           </div>
@@ -1713,6 +2104,116 @@ export default function BrowsePage({
 
           <main className="bs-main app-page-surface">
             <div ref={resultsTopRef} className="bs-results-anchor" />
+
+            {/* Top Visual Categories / Subcategories Strip (Browse Marketplace Change #3) */}
+            {type !== "Vendor" && (
+              categoryId && subcategories.length > 0 ? (
+                <section className="bs-top-taxonomy" aria-label="Subcategories">
+                  <div className="bs-top-tax-head">
+                    <h2 className="bs-top-tax-title">
+                      <FiLayers size={15} color="#15803d" />
+                      Subcategories in {selectedCategoryObj?.name || "Selected Category"}
+                    </h2>
+                    {subcategory && (
+                      <button
+                        type="button"
+                        className="bs-top-tax-clear"
+                        onClick={() => updateUrl("subcategory", "", { product_type: "" })}
+                      >
+                        Show all subcategories
+                      </button>
+                    )}
+                  </div>
+                  <div className="bs-top-tax-grid">
+                    <button
+                      type="button"
+                      className={`bs-tax-tile${!subcategory ? " is-active" : ""}`}
+                      onClick={() => updateUrl("subcategory", "", { product_type: "" })}
+                    >
+                      <span className="bs-tax-avatar">
+                        {selectedCategoryObj?.imageUrl ? (
+                          <img src={selectedCategoryObj.imageUrl} alt={selectedCategoryObj.name} />
+                        ) : (
+                          <FiGrid size={18} />
+                        )}
+                      </span>
+                      <span className="bs-tax-name">All {selectedCategoryObj?.name || "Items"}</span>
+                    </button>
+                    {subcategories.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`bs-tax-tile${subcategory === item.id ? " is-active" : ""}`}
+                        onClick={() => updateUrl("subcategory", item.id, { product_type: "" })}
+                      >
+                        <span className="bs-tax-avatar">
+                          {item.name
+                            .split(/\s+/)
+                            .filter(Boolean)
+                            .slice(0, 2)
+                            .map((w) => w[0])
+                            .join("")
+                            .toUpperCase()}
+                        </span>
+                        <span className="bs-tax-name">{item.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {type === "Product" && subcategory && productTypes.length > 0 && (
+                    <div className="bs-ptype-row" aria-label="Product types">
+                      <button
+                        type="button"
+                        className={`bs-ptype-pill${!productType ? " is-active" : ""}`}
+                        onClick={() => updateUrl("product_type", "")}
+                      >
+                        All Types
+                      </button>
+                      {productTypes.map((pt) => (
+                        <button
+                          key={pt.id}
+                          type="button"
+                          className={`bs-ptype-pill${productType === pt.id ? " is-active" : ""}`}
+                          onClick={() => updateUrl("product_type", pt.id)}
+                        >
+                          {pt.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ) : !categoryId && categories.length > 0 ? (
+                <section className="bs-top-taxonomy" aria-label="Categories">
+                  <div className="bs-top-tax-head">
+                    <h2 className="bs-top-tax-title">
+                      <FiGrid size={15} color="#15803d" />
+                      Browse by Category
+                    </h2>
+                    <span style={{ fontSize: 11.5, color: "#6b7280", fontWeight: 600 }}>
+                      Select a category to view subcategories
+                    </span>
+                  </div>
+                  <div className="bs-top-tax-grid">
+                    {categories.slice(0, 14).map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        className="bs-tax-tile"
+                        onClick={() => updateUrl("category", cat.slug || cat.id, { subcategory: "", product_type: "" })}
+                      >
+                        <span className="bs-tax-avatar">
+                          {cat.imageUrl ? (
+                            <img src={cat.imageUrl} alt={cat.name} loading="lazy" />
+                          ) : (
+                            cat.name.slice(0, 2).toUpperCase()
+                          )}
+                        </span>
+                        <span className="bs-tax-name">{cat.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null
+            )}
 
             {/* Toolbar */}
             <div className="bs-toolbar">
@@ -1738,6 +2239,84 @@ export default function BrowsePage({
                     <span>{filter.label}</span><FiX size={10} aria-hidden="true" />
                   </button>
                 ))}
+              </div>
+            )}
+
+            {/* Hyperlocal Visibility & Interactive Map Bar (Vendors) */}
+            {type === "Vendor" && (
+              <div ref={mapSectionRef}>
+                <div className="bs-hyperlocal-bar">
+                  <div className="bs-hl-left">
+                    <button
+                      type="button"
+                      className="bs-hl-btn"
+                      onClick={detectUserLocation}
+                      disabled={detectingLoc}
+                    >
+                      <FiCrosshair size={14} />
+                      {detectingLoc ? "Detecting…" : userLocation ? `Near ${userLocation.city}` : "Near Me (Detect Location)"}
+                    </button>
+                    <select
+                      aria-label="Choose your city for hyperlocal vendor distance"
+                      className="bs-hl-select"
+                      value={userLocation?.city || ""}
+                      onChange={(e) => selectHyperlocalCity(e.target.value)}
+                    >
+                      <option value="">Choose Your City</option>
+                      {QUICK_SELECT_CITIES.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
+                      ))}
+                    </select>
+                    {userLocation && (
+                      <button
+                        type="button"
+                        className={`bs-hl-btn${sortByNearest ? " bs-hl-btn-active" : ""}`}
+                        onClick={() => setSortByNearest((prev) => !prev)}
+                      >
+                        <FiNavigation size={13} />
+                        {sortByNearest ? "Sorted: Nearest First" : "Sort by Nearest"}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="bs-hl-right">
+                    <button
+                      type="button"
+                      className={`bs-hl-btn${showMap ? " bs-hl-btn-active" : " bs-hl-btn-primary"}`}
+                      onClick={() => setShowMap((prev) => !prev)}
+                    >
+                      <FiMap size={14} />
+                      {showMap ? "Hide Map" : "Show Location Map"}
+                    </button>
+                  </div>
+                </div>
+
+                {showMap && (
+                  <div className="bs-map-panel">
+                    <HyperlocalMap
+                      vendors={visibleVendors.map((v) => ({
+                        id: v.id,
+                        slug: v.slug,
+                        companyName: vt(v.companyName, "Unnamed Vendor"),
+                        category: vt(v.category) || undefined,
+                        city: v.city,
+                        state: v.state,
+                        country: v.country,
+                        location: v.location,
+                        logoUrl: v.logoUrl,
+                        isUnclaimed: v.claimStatus === "UNCLAIMED" || v.isUnclaimed,
+                      }))}
+                      userLocation={userLocation}
+                      selectedVendorId={selectedMapVendorId}
+                      onSelectVendor={setSelectedMapVendorId}
+                      onDetectLocation={detectUserLocation}
+                      detectingLocation={detectingLoc}
+                      height={420}
+                    />
+                  </div>
+                )}
               </div>
             )}
 

@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Package, User, Menu, MessageSquareText,
-  X, BarChart3, LogOut, Home,
+  X, BarChart3, LogOut, Home, Zap,
 } from "lucide-react";
 import { fetchCurrentProfile, getCurrentUser, signOutSupabase } from "@/lib/supabaseAuth";
 import SessionTimeoutNotice from "@/app/components/SessionTimeoutNotice";
@@ -20,6 +20,7 @@ const NAV = [
   { name: "Dashboard",  href: "/vendor/dashboard",  icon: LayoutDashboard },
   { name: "Enquiries",  href: "/vendor/enquiries",   icon: MessageSquareText },
   { name: "Products",   href: "/vendor/products",    icon: Package },
+  { name: "Efficiency", href: "/vendor/efficiency",  icon: Zap },
   { name: "Reports",    href: "/vendor/reports",     icon: BarChart3 },
   { name: "Profile",    href: "/vendor/profile",     icon: User },
 ];

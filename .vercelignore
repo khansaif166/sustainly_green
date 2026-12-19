@@ -1,0 +1,17 @@
+# Exclude local working docs, spreadsheets, and non-runtime directories from Vercel upload
+SHADAB For Changes.xlsx
+*.xlsx
+*.docx
+docs/
+work/
+supabase/
+tests/
+.env.local
+.env*.local
+.firebaserc
+firebase.json
+firestore.rules
+firestore.indexes.json
+storage.rules
+wrangler.jsonc
+open-next.config.ts

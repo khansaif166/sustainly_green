@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Users, Building2, Package, Layers, ListTree,
   Tag, FileText, BarChart3, LogOut, Menu, X, Briefcase,
   Megaphone, ShoppingCart, ShieldCheck, Newspaper, Leaf,
-  BookOpen, Inbox, BadgeCheck, SearchCheck,
+  BookOpen, Inbox, BadgeCheck, SearchCheck, CreditCard,
 } from "lucide-react";
 import { fetchCurrentProfile, getCurrentUser, signOutSupabase } from "@/lib/supabaseAuth";
 import SessionTimeoutNotice from "@/app/components/SessionTimeoutNotice";
@@ -40,6 +40,7 @@ const NAV_SECTIONS = [
       { name: "SEO Health", href: "/admin/seo-health", icon: SearchCheck },
       { name: "Leads",    href: "/admin/leads",    icon: Inbox   },
       { name: "Ads",      href: "/admin/ads",      icon: Megaphone },
+      { name: "Pricing",  href: "/admin/pricing",  icon: CreditCard },
     ],
   },
   {

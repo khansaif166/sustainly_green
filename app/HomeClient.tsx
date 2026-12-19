@@ -23,6 +23,17 @@ import {
 import { getVendorBadgeMeta } from "@/lib/vendorBadges";
 import Footer from "./components/layouts/Footer";
 import CategorySelect from "./components/CategorySelect";
+import VerifiedSuppliersMegaMenu from "./components/VerifiedSuppliersMegaMenu";
+import {
+  findNearestHub,
+  formatDistanceKm,
+  getHubByName,
+  QUICK_SELECT_CITIES,
+  readStoredUserLocation,
+  saveStoredUserLocation,
+  USER_LOCATION_CHANGED_EVENT,
+  type UserLocation,
+} from "@/lib/geo";
 import {
   ArrowRight,
   BadgeCheck,
@@ -31,12 +42,15 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Droplets,
   Leaf,
   Menu,
+  Navigation,
   Recycle,
   Search,
   ShieldCheck,
+  Sparkles,
   Sprout,
   Sun,
   Truck,
@@ -63,6 +77,10 @@ export type ProductCard = {
   vendor: string;
   image?: string;
   ecoVerified?: boolean;
+  categoryName?: string;
+  vendorCity?: string;
+  vendorState?: string;
+  distanceKm?: number | null;
 };
 
 export type SupplierCard = {
@@ -100,8 +118,11 @@ const sellerCities = [
 type HomepageAdSlide = {
   id: string;
   title: string;
+  subtitle?: string;
+  ctaText?: string;
   imageUrl: string;
   linkUrl: string;
+  slot?: "both" | "slot1" | "slot2" | "all";
 };
 
 const defaultHomepageAds: HomepageAdSlide[] = [
@@ -178,24 +199,29 @@ const sidebarCategories: CategoryItem[] = [
 
 const quickActions = [
   {
-    title: "Post Requirement",
-    text: "Share your need and get quotes from verified suppliers.",
-    action: "buyerRequirement",
-  },
-  {
-    title: "Request a Quote",
-    text: "Compare offers and choose the best deal.",
-    href: "/buyer/rfq/new",
-  },
-  {
-    title: "List Your Business",
-    text: "Showcase your products and grow your reach.",
+    title: "List Products",
+    text: "Showcase sustainable products to verified B2B buyers.",
+    image: "/images/home/tab-listed.webp",
+    action: "listProducts" as const,
     href: "/register?role=VENDOR",
   },
   {
-    title: "Supplier Verification",
-    text: "Build trust with verified business badge.",
-    href: "/contact",
+    title: "Discover",
+    text: "Explore eco-verified products & trusted green suppliers.",
+    image: "/images/home/tab-discover.webp",
+    href: "/browse",
+  },
+  {
+    title: "Promote",
+    text: "Boost visibility with featured placements & buyer leads.",
+    image: "/images/home/tab-promote.webp",
+    href: "/pricing",
+  },
+  {
+    title: "Get Certified",
+    text: "Build instant buyer trust with verified eco certifications.",
+    image: "/images/home/tab-get-certified.webp",
+    href: "/certification",
   },
 ];
 
@@ -382,6 +408,8 @@ type HomeClientProps = {
   initialCategories: CategoryItem[];
   initialBestSellers: ProductCard[];
   initialFeaturedProducts: ProductCard[];
+  initialNearYouProducts?: ProductCard[];
+  initialRecommendedProducts?: ProductCard[];
   initialFeaturedSuppliers: SupplierCard[];
   initialLatestBlogs: BlogCard[];
 };
@@ -390,37 +418,217 @@ export default function HomeClient({
   initialCategories,
   initialBestSellers,
   initialFeaturedProducts,
+  initialNearYouProducts = [],
+  initialRecommendedProducts = [],
   initialFeaturedSuppliers,
   initialLatestBlogs,
 }: HomeClientProps) {
   const router = useRouter();
   const cityStripRef = useRef<HTMLDivElement>(null);
+  const newProductsStripRef = useRef<HTMLDivElement>(null);
+  const nearYouStripRef = useRef<HTMLDivElement>(null);
   const [searchText, setSearchText] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [megaMenuOpen, setMegaMenuOpen] = useState(false);
+  const megaMenuTimer = useRef<number | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [profile, setProfile] = useState<SupabaseProfile | null>(null);
-  const [categoryOptions, setCategoryOptions] = useState<CategoryItem[]>(initialCategories);
+  const [categoryOptions] = useState<CategoryItem[]>(initialCategories);
   const previewCategories = categoryOptions.slice(0, 10);
 
-  function scrollCities(direction: -1 | 1) {
-    const strip = cityStripRef.current;
+  // Hyperlocal state for "Near You Products"
+  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
+  const [detectingLoc, setDetectingLoc] = useState(false);
+  const [nearYouLoading, setNearYouLoading] = useState(false);
+  const [nearYouProducts, setNearYouProducts] = useState<ProductCard[]>(
+    initialNearYouProducts.length > 0 ? initialNearYouProducts : initialBestSellers,
+  );
+  const recommendedProducts =
+    initialRecommendedProducts.length > 0
+      ? initialRecommendedProducts
+      : initialFeaturedProducts.slice(0, 8);
+
+  function openMegaMenu() {
+    if (megaMenuTimer.current) window.clearTimeout(megaMenuTimer.current);
+    setMegaMenuOpen(true);
+  }
+
+  function scheduleCloseMegaMenu() {
+    if (megaMenuTimer.current) window.clearTimeout(megaMenuTimer.current);
+    megaMenuTimer.current = window.setTimeout(() => setMegaMenuOpen(false), 180);
+  }
+
+  function scrollHorizontalStrip(ref: React.RefObject<HTMLDivElement | null>, direction: -1 | 1) {
+    const strip = ref.current;
     if (!strip) return;
     strip.scrollBy({
-      left: direction * Math.max(320, strip.clientWidth * 0.75),
+      left: direction * Math.max(320, strip.clientWidth * 0.78),
       behavior: "smooth",
     });
   }
-  const [bestSellers, setBestSellers] = useState<ProductCard[]>(initialBestSellers);
-  const [featuredProducts, setFeaturedProducts] = useState<ProductCard[]>(initialFeaturedProducts);
-  const [featuredSuppliers, setFeaturedSuppliers] = useState<SupplierCard[]>(initialFeaturedSuppliers);
+
+  function scrollCities(direction: -1 | 1) {
+    scrollHorizontalStrip(cityStripRef, direction);
+  }
+
+  const [bestSellers] = useState<ProductCard[]>(initialBestSellers);
+  const [featuredProducts] = useState<ProductCard[]>(initialFeaturedProducts);
+  const [featuredSuppliers] = useState<SupplierCard[]>(initialFeaturedSuppliers);
   const [homepageAds, setHomepageAds] = useState<HomepageAdSlide[]>(defaultHomepageAds);
+  const [customSponsoredBanners, setCustomSponsoredBanners] = useState<HomepageAdSlide[]>([]);
+  const [productAdSlides, setProductAdSlides] = useState<HomepageAdSlide[]>([]);
   const [heroSlide, setHeroSlide] = useState(0);
   const [heroVisible, setHeroVisible] = useState(true);
   const heroFadeTimer = useRef<number | null>(null);
   const [sideAdSlide, setSideAdSlide] = useState(0);
   const [sideAdVisible, setSideAdVisible] = useState(true);
   const sideAdFadeTimer = useRef<number | null>(null);
+
+  // Slot-aware dynamic rotating sponsored ad carousels for ADV Space #1 and ADV Space #2
+  const legacyHeroBanner = homepageAds.find((a) => a.id === "homepage-banner");
+  const slot1Custom = customSponsoredBanners.filter(
+    (b) => b.slot === "slot1" || b.slot === "both" || b.slot === "all",
+  );
+  const slot2Custom = customSponsoredBanners.filter(
+    (b) => b.slot === "slot2" || b.slot === "both" || b.slot === "all",
+  );
+  const advSlot1Slides: HomepageAdSlide[] = [
+    ...slot1Custom,
+    ...(slot1Custom.length === 0 && legacyHeroBanner ? [legacyHeroBanner] : []),
+    ...productAdSlides,
+  ];
+  const advSlot2Slides: HomepageAdSlide[] = [
+    ...slot2Custom,
+    ...productAdSlides,
+  ];
+
+  const [advSlot1Index, setAdvSlot1Index] = useState(0);
+  const [advSlot1Paused, setAdvSlot1Paused] = useState(false);
+  const [advSlot2Index, setAdvSlot2Index] = useState(0);
+  const [advSlot2Paused, setAdvSlot2Paused] = useState(false);
+
+  useEffect(() => {
+    if (advSlot1Slides.length <= 1 || advSlot1Paused) return;
+    const timer = window.setInterval(() => {
+      setAdvSlot1Index((c) => (c + 1) % advSlot1Slides.length);
+    }, 5_500);
+    return () => window.clearInterval(timer);
+  }, [advSlot1Slides.length, advSlot1Paused]);
+
+  useEffect(() => {
+    if (advSlot2Slides.length <= 1 || advSlot2Paused) return;
+    const timer = window.setInterval(() => {
+      setAdvSlot2Index((c) => (c + 1) % advSlot2Slides.length);
+    }, 6_500);
+    return () => window.clearInterval(timer);
+  }, [advSlot2Slides.length, advSlot2Paused]);
+
+  const activeAdv1 =
+    advSlot1Slides.length > 0
+      ? advSlot1Slides[advSlot1Index % advSlot1Slides.length]
+      : null;
+  const activeAdv2 =
+    advSlot2Slides.length > 0
+      ? advSlot2Slides[(advSlot2Index + (slot2Custom.length === 0 && advSlot2Slides.length > 1 ? 1 : 0)) % advSlot2Slides.length]
+      : null;
+
+  useEffect(() => {
+    if (activeAdv1 && isProductAd(activeAdv1.id) && !countedAdImpressions.current.has(activeAdv1.id)) {
+      if (document.visibilityState === "visible") {
+        countedAdImpressions.current.add(activeAdv1.id);
+        trackAdEvent(activeAdv1.id, "impression");
+      }
+    }
+    if (activeAdv2 && isProductAd(activeAdv2.id) && !countedAdImpressions.current.has(activeAdv2.id)) {
+      if (document.visibilityState === "visible") {
+        countedAdImpressions.current.add(activeAdv2.id);
+        trackAdEvent(activeAdv2.id, "impression");
+      }
+    }
+  }, [activeAdv1, activeAdv2]);
+
+  // Load saved hyperlocal location and fetch nearby products when location changes
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setUserLocation(readStoredUserLocation());
+    });
+    function syncLocation() {
+      setUserLocation(readStoredUserLocation());
+    }
+    window.addEventListener(USER_LOCATION_CHANGED_EVENT, syncLocation);
+    return () => {
+      active = false;
+      window.removeEventListener(USER_LOCATION_CHANGED_EVENT, syncLocation);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!userLocation) return;
+    let cancelled = false;
+    setNearYouLoading(true);
+    const params = new URLSearchParams({
+      lat: String(userLocation.lat),
+      lng: String(userLocation.lng),
+      city: userLocation.city,
+      state: userLocation.state,
+      limit: "8",
+    });
+    fetch(`/api/hyperlocal/near-you?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : { products: [] }))
+      .then((payload) => {
+        if (!cancelled && Array.isArray(payload.products) && payload.products.length > 0) {
+          setNearYouProducts(payload.products);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setNearYouLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userLocation]);
+
+  function handleDetectLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    setDetectingLoc(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const hub = findNearestHub(coords);
+        const loc: UserLocation = {
+          lat: coords.lat,
+          lng: coords.lng,
+          city: hub.name,
+          state: hub.state,
+          label: `${hub.name}, ${hub.state}`,
+          source: "gps",
+        };
+        saveStoredUserLocation(loc);
+        setUserLocation(loc);
+        setDetectingLoc(false);
+      },
+      () => {
+        setDetectingLoc(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300_000 },
+    );
+  }
+
+  function handleSelectCity(cityName: string) {
+    if (!cityName) {
+      saveStoredUserLocation(null);
+      setUserLocation(null);
+      return;
+    }
+    const loc = getHubByName(cityName);
+    if (loc) {
+      saveStoredUserLocation(loc);
+      setUserLocation(loc);
+    }
+  }
 
   // Crossfades instead of hard-cutting straight to the new slide — swap the
   // content only once it's faded out, then fade the new one back in.
@@ -446,6 +654,7 @@ export default function HomeClient({
     return () => {
       if (heroFadeTimer.current) window.clearTimeout(heroFadeTimer.current);
       if (sideAdFadeTimer.current) window.clearTimeout(sideAdFadeTimer.current);
+      if (megaMenuTimer.current) window.clearTimeout(megaMenuTimer.current);
     };
   }, []);
 
@@ -488,12 +697,28 @@ export default function HomeClient({
 
   useEffect(() => {
     fetch("/api/homepage/ads")
-      .then((response) => response.ok ? response.json() : { slides: [] })
-      .then((payload) => setHomepageAds([
-        ...defaultHomepageAds,
-        ...(Array.isArray(payload.slides) ? payload.slides : []),
-      ]))
-      .catch(() => setHomepageAds(defaultHomepageAds));
+      .then((response) =>
+        response.ok
+          ? response.json()
+          : { slides: [], sponsoredBanners: [], productAds: [] },
+      )
+      .then((payload) => {
+        setHomepageAds([
+          ...defaultHomepageAds,
+          ...(Array.isArray(payload.slides) ? payload.slides : []),
+        ]);
+        setCustomSponsoredBanners(
+          Array.isArray(payload.sponsoredBanners) ? payload.sponsoredBanners : [],
+        );
+        setProductAdSlides(
+          Array.isArray(payload.productAds) ? payload.productAds : [],
+        );
+      })
+      .catch(() => {
+        setHomepageAds(defaultHomepageAds);
+        setCustomSponsoredBanners([]);
+        setProductAdSlides([]);
+      });
   }, []);
 
   // Count an impression the first time each product ad is actually on screen
@@ -651,20 +876,26 @@ export default function HomeClient({
           </div>
 
           <div className={`menu-row ${mobileMenuOpen ? "menu-row-open" : ""}`}>
-            <button type="button" className="menu-categories-button">
+            <Link href="/categories" className="menu-categories-button">
               <Menu size={16} />
               Categories
-            </button>
+            </Link>
             <nav className="menu-tabs" aria-label="Primary">
-              {topTabs.map((tab) => (
-                <Link
-                  key={tab}
-                  href={hrefForTopTab(tab)}
-                  className="menu-tab"
-                >
-                  {tab}
-                </Link>
-              ))}
+              {topTabs.map((tab) => {
+                const isSuppliersTab = tab === "Suppliers";
+                return (
+                  <Link
+                    key={tab}
+                    href={hrefForTopTab(tab)}
+                    className={`menu-tab${isSuppliersTab && megaMenuOpen ? " menu-tab-mega-active" : ""}`}
+                    onMouseEnter={isSuppliersTab ? openMegaMenu : undefined}
+                    onMouseLeave={isSuppliersTab ? scheduleCloseMegaMenu : undefined}
+                    onFocus={isSuppliersTab ? openMegaMenu : undefined}
+                  >
+                    {tab}
+                  </Link>
+                );
+              })}
             </nav>
             <div className="mobile-menu-auth">
               {!authLoading && profile ? (
@@ -698,6 +929,15 @@ export default function HomeClient({
               )}
             </div>
           </div>
+
+          <VerifiedSuppliersMegaMenu
+            open={megaMenuOpen}
+            onClose={() => setMegaMenuOpen(false)}
+            onMouseEnter={openMegaMenu}
+            onMouseLeave={scheduleCloseMegaMenu}
+            verifiedCount={Math.max(featuredSuppliers.length, 250)}
+            categoryCount={Math.max(categoryOptions.length, 15)}
+          />
         </header>
 
         <section className="hero-composition">
@@ -837,47 +1077,29 @@ export default function HomeClient({
 
           <div className="quick-action-grid">
             {quickActions.map((item, index) => {
-              const content = (
-                <>
-                <div className="quick-action-icon">
-                  <BadgeCheck size={20} />
-                </div>
-                <div className="quick-action-copy">
-                  <h3>{item.title}</h3>
-                  <p>{item.text}</p>
-                </div>
-                <ArrowRight size={16} />
-                </>
-              );
-
-              if (item.action === "buyerRequirement") {
-                return (
-                  <button
-                    key={item.title}
-                    type="button"
-                    className={`quick-action-card quick-action-button quick-action-tone-${index + 1}`}
-                    onClick={() => {
-                      if (profile?.role === "BUYER") {
-                        router.push("/buyer/rfq/new");
-                      } else if (profile) {
-                        router.push(redirectForRole(profile));
-                      } else {
-                        router.push("/register?role=BUYER");
-                      }
-                    }}
-                  >
-                    {content}
-                  </button>
-                );
-              }
+              const targetHref =
+                item.action === "listProducts" && profile?.role === "VENDOR"
+                  ? "/vendor/products/new"
+                  : item.href || "/browse";
 
               return (
                 <Link
                   key={item.title}
-                  href={item.href || "/browse"}
-                  className={`quick-action-card quick-action-tone-${index + 1}${item.title === "Supplier Verification" ? " verification-card" : ""}`}
+                  href={targetHref}
+                  className={`quick-action-card quick-action-visual quick-action-tone-${index + 1}`}
                 >
-                  {content}
+                  <div className="qa-media">
+                    <img src={item.image} alt={item.title} loading="lazy" />
+                  </div>
+                  <div className="qa-body">
+                    <div className="quick-action-copy">
+                      <h3>{item.title}</h3>
+                      <p>{item.text}</p>
+                    </div>
+                    <span className="qa-arrow" aria-hidden="true">
+                      <ArrowRight size={15} />
+                    </span>
+                  </div>
                 </Link>
               );
             })}
@@ -958,140 +1180,7 @@ export default function HomeClient({
           </div>
         </section>
 
-        <section className="split-section">
-          <div className="split-panel">
-            <div className="section-head">
-              <h2>Best Sellers</h2>
-              <Link href="/browse">View all</Link>
-            </div>
-            <div className="card-grid best-seller-grid">
-              {bestSellers.map((product, index) => (
-                <Link key={product.id} href={productHref(product.id, product.title)} className="product-card">
-                  <div className={`product-media media-${index % 4}`}>
-                    {product.ecoVerified && (
-                      <span className="home-eco-badge">
-                        <img src="/eco-verified-badge.png" alt="" />
-                        Eco Verified
-                      </span>
-                    )}
-                    {product.image ? (
-                      <img
-                        src={product.image}
-                        alt={product.title}
-                        className="home-product-image"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="product-placeholder" />
-                    )}
-                  </div>
-                  <div className="product-info">
-                    <h3>{product.title}</h3>
-                    {product.price && (
-                      <div className="product-price-row">
-                        <p className="product-price">{product.price}</p>
-                        {product.unit && !product.price.toLowerCase().includes("request") && (
-                          <span className="product-unit">/ {product.unit}</span>
-                        )}
-                      </div>
-                    )}
-                    {product.minimumOrder && <p className="product-unit product-moq">MOQ {product.minimumOrder}</p>}
-                    <p className="product-vendor">By: {product.vendor}</p>
-                    <p className="verified-label">Approved listing</p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-            <button type="button" className="carousel-arrow carousel-arrow-left" aria-label="Previous best sellers">
-              <ChevronLeft size={18} />
-            </button>
-            <button type="button" className="carousel-arrow carousel-arrow-right" aria-label="Next best sellers">
-              <ChevronRight size={18} />
-            </button>
-          </div>
-
-          <div className="split-panel">
-            <div className="section-head">
-              <h2>Listed Green Vendors</h2>
-              <Link href="/browse?type=vendor">View all</Link>
-            </div>
-            <div className="card-grid four-up">
-              {featuredSuppliers.filter(supplier => supplier.claim_status === 'CLAIMED' || supplier.badge === 'Claimed').length === 0 ? (
-                
-                /* EMPTY STATE: Shows if there are still 0 claimed vendors */
-                <div style={{ gridColumn: "1 / -1", padding: "60px 20px", textAlign: "center", background: "#f9fafb", borderRadius: "12px", border: "1px dashed #d1d5db" }}>
-                  <ShieldCheck size={32} style={{ color: "#9ca3af", margin: "0 auto 12px", display: "block" }} />
-                  <h3 style={{ fontSize: "16px", color: "#374151", margin: "0 0 6px" }}>No Verified Vendors Yet</h3>
-                  <p style={{ fontSize: "13px", color: "#6b7280", margin: 0 }}>Check back soon as more businesses complete their verification.</p>
-                </div>
-
-              ) : (
-                /* GRID: Renders only the top 8 Claimed/Verified Vendors */
-                /* Notice: No extra { here! */
-                featuredSuppliers
-                  .filter(supplier => supplier.claim_status === 'CLAIMED' || supplier.badge === 'Claimed')
-                  .slice(0, 8)
-                  .map((supplier) => (
-                    <Link key={supplier.id} href={vendorHref(supplier.id, supplier.slug)} className="bs-vendor-card" style={{ minHeight: "220px" }}>
-                      
-                      <div className="bs-vc-topbar">
-                        <span className="bs-vc-topbar-right">
-                          <ShieldCheck size={10} /> VERIFIED SUPPLIER
-                        </span>
-                      </div>
-
-                      <div className="bs-vc-main">
-                        <div className="bs-vc-header-row">
-                          <div className="bs-vc-logo-box" style={{ padding: supplier.logoUrl ? 0 : undefined }}>
-                            {supplier.logoUrl ? (
-                              <img 
-                                src={supplier.logoUrl} 
-                                alt={supplier.name} 
-                                style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "7px" }} 
-                              />
-                            ) : (
-                              supplier.mark
-                            )}
-                          </div>
-                          <div className="bs-vc-info">
-                            <h3 style={{ fontSize: "13.5px", fontWeight: 800, margin: "0 0 4px", lineHeight: 1.2 }}>{supplier.name}</h3>
-                            <div className="bs-vc-location" style={{ marginBottom: "6px", fontSize: "11px" }}>
-                              <MapPin size={11} /> {supplier.state ? `${supplier.state}, ${supplier.country}` : supplier.country}
-                            </div>
-                            {((supplier as any).category || supplier.subcategories?.[0]) && (
-                              <span className="bs-vc-pill-cat">
-                                {(supplier as any).category || supplier.subcategories?.[0]}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <p style={{ fontSize: "11.5px", color: "#4b5563", margin: "0 0 12px 0", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                          {(supplier as any).description 
-                            ? (supplier as any).description 
-                            : "Verified sustainable supplier committed to eco-friendly practices and responsible sourcing."}
-                        </p>
-
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "auto", paddingTop: "12px", borderTop: "1px dashed #e5e7eb" }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", color: "#065f46", background: "#ecfdf5", padding: "5px 8px", borderRadius: "6px", fontWeight: 700, border: "1px solid #d1fae5", textTransform: "uppercase" }}>
-                            <BadgeCheck size={12} /> GST Verified
-                          </span>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", color: "#065f46", background: "#ecfdf5", padding: "5px 8px", borderRadius: "6px", fontWeight: 700, border: "1px solid #d1fae5", textTransform: "uppercase" }}>
-                            <MapPin size={12} /> Address Verified
-                          </span>
-                        </div>
-                      </div>
-
-                    </Link>
-                  ))
-              )}
-            </div>
-            <button type="button" className="carousel-arrow carousel-arrow-right" aria-label="Next suppliers">
-              <ChevronRight size={18} />
-            </button>
-          </div>
-        </section>
-
+        {/* Popular Searches */}
         <section className="section-block compact-gap">
           <div className="section-head left-heavy">
             <h2>Popular Searches</h2>
@@ -1106,6 +1195,7 @@ export default function HomeClient({
           </div>
         </section>
 
+        {/* Trust Band */}
         <section className="trust-band">
           <div className="trust-head" style={{ color: "#ffffff" }}>
             <h2>Trusted, Verified &amp; Certified</h2>
@@ -1130,14 +1220,108 @@ export default function HomeClient({
           </div>
         </section>
 
+        {/* ═══════════════════════════════════════════════════════════════
+            PRIORITY LANDING PAGE SECTIONS (ABOVE THE BLOGS)
+            1. NEW Products (1 line)
+            2. Featured Products (2 lines)
+            3. ADV SPACE #1
+            4. NEAR YOU PRODUCTS (1 line — Hyperlocal)
+            5. ADV SPACE #2
+            6. Recommended Products
+            7. VERIFIED Suppliers LOGO Dynamic
+            8. Blogs
+           ═══════════════════════════════════════════════════════════════ */}
+
+        {/* 1. NEW PRODUCTS (1 Line) */}
+        <section className="section-block home-showcase-section">
+          <div className="section-head">
+            <div className="section-head-title-group">
+              <h2>New Products</h2>
+              <span className="section-badge-pill">Just Added</span>
+            </div>
+            <Link href="/browse?sort=newest">View all new products</Link>
+          </div>
+          <div className="single-line-shell">
+            <button
+              type="button"
+              className="strip-arrow strip-arrow-left"
+              onClick={() => scrollHorizontalStrip(newProductsStripRef, -1)}
+              aria-label="Scroll new products left"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <div className="single-line-track" ref={newProductsStripRef}>
+              {bestSellers.map((product, index) => (
+                <Link
+                  key={product.id}
+                  href={productHref(product.id, product.title)}
+                  className="product-card single-line-card"
+                >
+                  <div className={`product-media media-${index % 4}`}>
+                    {product.ecoVerified && (
+                      <span className="home-eco-badge">
+                        <img src="/eco-verified-badge.png" alt="" />
+                        Eco Verified
+                      </span>
+                    )}
+                    {product.image ? (
+                      <img
+                        src={product.image}
+                        alt={product.title}
+                        className="home-product-image"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="product-placeholder" />
+                    )}
+                  </div>
+                  <div className="product-info">
+                    {product.categoryName && (
+                      <span className="home-card-category">{product.categoryName}</span>
+                    )}
+                    <h3>{product.title}</h3>
+                    {product.price && (
+                      <div className="product-price-row">
+                        <p className="product-price">{product.price}</p>
+                        {product.unit && !product.price.toLowerCase().includes("request") && (
+                          <span className="product-unit">/ {product.unit}</span>
+                        )}
+                      </div>
+                    )}
+                    {product.minimumOrder && <p className="product-unit product-moq">MOQ {product.minimumOrder}</p>}
+                    <p className="product-vendor">By: {product.vendor}</p>
+                    <p className="verified-label">Approved listing</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="strip-arrow strip-arrow-right"
+              onClick={() => scrollHorizontalStrip(newProductsStripRef, 1)}
+              aria-label="Scroll new products right"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        </section>
+
+        {/* 2. FEATURED PRODUCTS (2 Lines) */}
         <section className="section-block featured-products-section">
           <div className="section-head">
-            <h2>Featured Products</h2>
+            <div className="section-head-title-group">
+              <h2>Featured Products</h2>
+              <span className="section-badge-pill">Top Picks</span>
+            </div>
             <Link href="/browse">View all products</Link>
           </div>
-          <div className="card-grid six-up">
-            {featuredProducts.map((product, index) => (
-              <Link key={product.id} href={productHref(product.id, product.title)} className="product-card compact-product-card">
+          <div className="card-grid two-line-featured-grid">
+            {featuredProducts.slice(0, 10).map((product, index) => (
+              <Link
+                key={product.id}
+                href={productHref(product.id, product.title)}
+                className="product-card compact-product-card"
+              >
                 <div className={`product-media media-${index % 4}`}>
                   {product.ecoVerified && (
                     <span className="home-eco-badge">
@@ -1157,6 +1341,9 @@ export default function HomeClient({
                   )}
                 </div>
                 <div className="product-info">
+                  {product.categoryName && (
+                    <span className="home-card-category">{product.categoryName}</span>
+                  )}
                   <h3>{product.title}</h3>
                   {product.price && (
                     <div className="product-price-row">
@@ -1174,6 +1361,445 @@ export default function HomeClient({
             ))}
           </div>
         </section>
+
+        {/* 3. ADV SPACE #1 — Dynamic Bigger Sponsored Carousel */}
+        <section
+          className="section-block home-adv-section"
+          aria-label="Sponsored Spotlight"
+          onMouseEnter={() => setAdvSlot1Paused(true)}
+          onMouseLeave={() => setAdvSlot1Paused(false)}
+        >
+          {activeAdv1 ? (
+            <div className="home-adv-banner home-adv-banner-live">
+              <div className="home-adv-copy">
+                <div className="home-adv-meta-row">
+                  <span className="home-adv-tag">Sponsored</span>
+                  {advSlot1Slides.length > 1 && (
+                    <span className="home-adv-counter">
+                      Ad {(advSlot1Index % advSlot1Slides.length) + 1} of {advSlot1Slides.length}
+                    </span>
+                  )}
+                </div>
+                <h3>{activeAdv1.title || "Featured Sustainable Partner"}</h3>
+                <p>
+                  {activeAdv1.subtitle ||
+                    "Discover eco-certified solutions tailored for high-impact B2B procurement."}
+                </p>
+                <div className="home-adv-controls-row">
+                  <Link
+                    href={activeAdv1.linkUrl}
+                    className="home-adv-cta"
+                    onClick={() => {
+                      if (isProductAd(activeAdv1.id)) trackAdEvent(activeAdv1.id, "click");
+                    }}
+                  >
+                    {activeAdv1.ctaText || "Explore Offer"} <ArrowRight size={15} />
+                  </Link>
+                  {advSlot1Slides.length > 1 && (
+                    <div className="home-adv-nav">
+                      <button
+                        type="button"
+                        aria-label="Previous sponsored ad"
+                        className="home-adv-nav-btn"
+                        onClick={() =>
+                          setAdvSlot1Index((c) => (c - 1 + advSlot1Slides.length) % advSlot1Slides.length)
+                        }
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Next sponsored ad"
+                        className="home-adv-nav-btn"
+                        onClick={() => setAdvSlot1Index((c) => (c + 1) % advSlot1Slides.length)}
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {advSlot1Slides.length > 1 && (
+                  <div className="home-adv-dots" aria-label="Sponsored ad slides">
+                    {advSlot1Slides.map((slide, idx) => (
+                      <button
+                        key={`adv1-dot-${slide.id}`}
+                        type="button"
+                        aria-label={`Show sponsored ad ${idx + 1}`}
+                        className={`home-adv-dot${idx === advSlot1Index % advSlot1Slides.length ? " active" : ""}`}
+                        onClick={() => setAdvSlot1Index(idx)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <Link
+                href={activeAdv1.linkUrl}
+                className="home-adv-media-big"
+                onClick={() => {
+                  if (isProductAd(activeAdv1.id)) trackAdEvent(activeAdv1.id, "click");
+                }}
+              >
+                <img
+                  key={activeAdv1.id}
+                  src={activeAdv1.imageUrl}
+                  alt={activeAdv1.title || "Sponsored banner"}
+                  loading="lazy"
+                />
+              </Link>
+            </div>
+          ) : (
+            <div className="home-adv-banner home-adv-banner-1">
+              <div className="home-adv-copy">
+                <span className="home-adv-tag">Advertisement Space</span>
+                <h3>Showcase Your Sustainable Brand to 50,000+ B2B Buyers</h3>
+                <p>Feature your eco-verified products in high-visibility marketplace spotlights and capture direct procurement leads.</p>
+              </div>
+              <div className="home-adv-actions">
+                <Link href="/pricing" className="home-adv-cta">
+                  Promote Your Products <ArrowRight size={15} />
+                </Link>
+                <Link href="/contact" className="home-adv-secondary">
+                  Book Ad Slot
+                </Link>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 4. NEAR YOU PRODUCTS (1 Line — Hyperlocal Visibility) */}
+        <section className="section-block home-showcase-section near-you-section">
+          <div className="section-head near-you-head">
+            <div className="section-head-title-group">
+              <h2>Near You Products</h2>
+              <span className="section-badge-pill section-badge-geo">
+                <MapPin size={12} />
+                {userLocation ? userLocation.label : "Pan-India"}
+              </span>
+            </div>
+            <div className="near-you-controls">
+              <button
+                type="button"
+                className="near-you-detect-btn"
+                onClick={handleDetectLocation}
+                disabled={detectingLoc}
+              >
+                <Crosshair size={14} />
+                {detectingLoc ? "Detecting…" : "Detect My Location"}
+              </button>
+              <select
+                aria-label="Choose your city for nearby products"
+                className="near-you-city-select"
+                value={userLocation?.city || ""}
+                onChange={(e) => handleSelectCity(e.target.value)}
+              >
+                <option value="">Select City</option>
+                {QUICK_SELECT_CITIES.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+              <Link href="/browse?type=vendor&view=map" className="near-you-map-link">
+                <Navigation size={13} /> Nearby Map
+              </Link>
+            </div>
+          </div>
+
+          <div className="single-line-shell">
+            <button
+              type="button"
+              className="strip-arrow strip-arrow-left"
+              onClick={() => scrollHorizontalStrip(nearYouStripRef, -1)}
+              aria-label="Scroll near you products left"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <div
+              className={`single-line-track${nearYouLoading ? " is-fading" : ""}`}
+              ref={nearYouStripRef}
+            >
+              {nearYouProducts.map((product, index) => (
+                <Link
+                  key={`near-${product.id}`}
+                  href={productHref(product.id, product.title)}
+                  className="product-card single-line-card"
+                >
+                  <div className={`product-media media-${index % 4}`}>
+                    {product.distanceKm !== null && product.distanceKm !== undefined ? (
+                      <span className="home-distance-badge">
+                        <MapPin size={11} />
+                        {formatDistanceKm(product.distanceKm)}
+                      </span>
+                    ) : (product.vendorCity || product.vendorState) ? (
+                      <span className="home-distance-badge">
+                        <MapPin size={11} />
+                        {product.vendorCity || product.vendorState}
+                      </span>
+                    ) : null}
+                    {product.ecoVerified && (
+                      <span className="home-eco-badge">
+                        <img src="/eco-verified-badge.png" alt="" />
+                        Eco Verified
+                      </span>
+                    )}
+                    {product.image ? (
+                      <img
+                        src={product.image}
+                        alt={product.title}
+                        className="home-product-image"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="product-placeholder" />
+                    )}
+                  </div>
+                  <div className="product-info">
+                    {product.categoryName && (
+                      <span className="home-card-category">{product.categoryName}</span>
+                    )}
+                    <h3>{product.title}</h3>
+                    {product.price && (
+                      <div className="product-price-row">
+                        <p className="product-price">{product.price}</p>
+                        {product.unit && !product.price.toLowerCase().includes("request") && (
+                          <span className="product-unit">/ {product.unit}</span>
+                        )}
+                      </div>
+                    )}
+                    {product.minimumOrder && <p className="product-unit product-moq">MOQ {product.minimumOrder}</p>}
+                    <p className="product-vendor">By: {product.vendor}</p>
+                    {(product.vendorCity || product.vendorState) && (
+                      <p className="near-you-loc-label">
+                        <MapPin size={11} /> {[product.vendorCity, product.vendorState].filter(Boolean).join(", ")}
+                      </p>
+                    )}
+                  </div>
+                </Link>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="strip-arrow strip-arrow-right"
+              onClick={() => scrollHorizontalStrip(nearYouStripRef, 1)}
+              aria-label="Scroll near you products right"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        </section>
+
+        {/* 5. ADV SPACE #2 — Dynamic Bigger Sponsored Carousel */}
+        <section
+          className="section-block home-adv-section"
+          aria-label="Partner Advertisement"
+          onMouseEnter={() => setAdvSlot2Paused(true)}
+          onMouseLeave={() => setAdvSlot2Paused(false)}
+        >
+          {activeAdv2 ? (
+            <div className="home-adv-banner home-adv-banner-live home-adv-banner-live-2">
+              <div className="home-adv-copy">
+                <div className="home-adv-meta-row">
+                  <span className="home-adv-tag">Sponsored</span>
+                  {advSlot2Slides.length > 1 && (
+                    <span className="home-adv-counter">
+                      Ad {(advSlot2Index % advSlot2Slides.length) + 1} of {advSlot2Slides.length}
+                    </span>
+                  )}
+                </div>
+                <h3>{activeAdv2.title || "Verified Green Partner"}</h3>
+                <p>
+                  {activeAdv2.subtitle ||
+                    "Direct factory quotes and sustainable bulk supply across India."}
+                </p>
+                <div className="home-adv-controls-row">
+                  <Link
+                    href={activeAdv2.linkUrl}
+                    className="home-adv-cta"
+                    onClick={() => {
+                      if (isProductAd(activeAdv2.id)) trackAdEvent(activeAdv2.id, "click");
+                    }}
+                  >
+                    {activeAdv2.ctaText || "View Spotlight"} <ArrowRight size={15} />
+                  </Link>
+                  {advSlot2Slides.length > 1 && (
+                    <div className="home-adv-nav">
+                      <button
+                        type="button"
+                        aria-label="Previous partner ad"
+                        className="home-adv-nav-btn"
+                        onClick={() =>
+                          setAdvSlot2Index((c) => (c - 1 + advSlot2Slides.length) % advSlot2Slides.length)
+                        }
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Next partner ad"
+                        className="home-adv-nav-btn"
+                        onClick={() => setAdvSlot2Index((c) => (c + 1) % advSlot2Slides.length)}
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {advSlot2Slides.length > 1 && (
+                  <div className="home-adv-dots" aria-label="Partner ad slides">
+                    {advSlot2Slides.map((slide, idx) => (
+                      <button
+                        key={`adv2-dot-${slide.id}`}
+                        type="button"
+                        aria-label={`Show partner ad ${idx + 1}`}
+                        className={`home-adv-dot${idx === advSlot2Index % advSlot2Slides.length ? " active" : ""}`}
+                        onClick={() => setAdvSlot2Index(idx)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <Link
+                href={activeAdv2.linkUrl}
+                className="home-adv-media-big"
+                onClick={() => {
+                  if (isProductAd(activeAdv2.id)) trackAdEvent(activeAdv2.id, "click");
+                }}
+              >
+                <img
+                  key={activeAdv2.id}
+                  src={activeAdv2.imageUrl}
+                  alt={activeAdv2.title || "Partner advertisement"}
+                  loading="lazy"
+                />
+              </Link>
+            </div>
+          ) : (
+            <div className="home-adv-banner home-adv-banner-2">
+              <div className="home-adv-copy">
+                <span className="home-adv-tag">Advertisement Space</span>
+                <h3>Get Verified &amp; Win Enterprise ESG Procurement Orders</h3>
+                <p>Stand out with Sustainly Green verification badges, rich supplier profiles, and priority RFQ matching.</p>
+              </div>
+              <div className="home-adv-actions">
+                <Link href="/register?role=VENDOR" className="home-adv-cta">
+                  List Your Business <ArrowRight size={15} />
+                </Link>
+                <Link href="/vvs" className="home-adv-secondary">
+                  Verification Standards
+                </Link>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 6. RECOMMENDED PRODUCTS */}
+        <section className="section-block recommended-products-section">
+          <div className="section-head">
+            <div className="section-head-title-group">
+              <h2>Recommended Products</h2>
+              <span className="section-badge-pill">
+                <Sparkles size={12} /> Curated for You
+              </span>
+            </div>
+            <Link href="/browse?badge=eco_verified">Explore eco-verified</Link>
+          </div>
+          <div className="card-grid recommended-grid">
+            {recommendedProducts.slice(0, 8).map((product, index) => (
+              <Link
+                key={`rec-${product.id}`}
+                href={productHref(product.id, product.title)}
+                className="product-card compact-product-card"
+              >
+                <div className={`product-media media-${index % 4}`}>
+                  {product.ecoVerified && (
+                    <span className="home-eco-badge">
+                      <img src="/eco-verified-badge.png" alt="" />
+                      Eco Verified
+                    </span>
+                  )}
+                  {product.image ? (
+                    <img
+                      src={product.image}
+                      alt={product.title}
+                      className="home-product-image"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="product-placeholder" />
+                  )}
+                </div>
+                <div className="product-info">
+                  {product.categoryName && (
+                    <span className="home-card-category">{product.categoryName}</span>
+                  )}
+                  <h3>{product.title}</h3>
+                  {product.price && (
+                    <div className="product-price-row">
+                      <p className="product-price">{product.price}</p>
+                      {product.unit && !product.price.toLowerCase().includes("request") && (
+                        <span className="product-unit">/ {product.unit}</span>
+                      )}
+                    </div>
+                  )}
+                  {product.minimumOrder && <p className="product-unit product-moq">MOQ {product.minimumOrder}</p>}
+                  <p className="product-vendor">By: {product.vendor}</p>
+                  <p className="verified-label">Recommended listing</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* 7. VERIFIED SUPPLIERS LOGO DYNAMIC */}
+        {(() => {
+          const verifiedPool = featuredSuppliers.filter(
+            (s) => s.claim_status === "CLAIMED" || s.badge === "Claimed" || s.listingVerified,
+          );
+          const logoSuppliers = (verifiedPool.length >= 4 ? verifiedPool : featuredSuppliers).slice(0, 20);
+          if (logoSuppliers.length === 0) return null;
+          const doubled = [...logoSuppliers, ...logoSuppliers];
+          return (
+            <section className="section-block verified-logos-section">
+              <div className="section-head">
+                <div className="section-head-title-group">
+                  <h2>Verified Suppliers</h2>
+                  <span className="section-badge-pill">
+                    <ShieldCheck size={12} /> Trusted Partners
+                  </span>
+                </div>
+                <Link href="/browse?type=vendor&claim_status=CLAIMED">View all verified suppliers</Link>
+              </div>
+              <div className="verified-logos-marquee" aria-label="Verified suppliers logo showcase">
+                <div className="verified-logos-track">
+                  {doubled.map((supplier, idx) => (
+                    <Link
+                      key={`vlogo-${supplier.id}-${idx}`}
+                      href={vendorHref(supplier.id, supplier.slug)}
+                      className="verified-logo-tile"
+                    >
+                      <div className="verified-logo-avatar">
+                        {supplier.logoUrl ? (
+                          <img src={supplier.logoUrl} alt={supplier.name} loading="lazy" />
+                        ) : (
+                          <span>{supplier.mark}</span>
+                        )}
+                      </div>
+                      <div className="verified-logo-meta">
+                        <strong>{supplier.name}</strong>
+                        <span>
+                          <BadgeCheck size={12} />
+                          {supplier.state || supplier.country}
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </section>
+          );
+        })()}
 
         {initialLatestBlogs.length > 0 && (
           <section className="section-block home-blog-section">
@@ -1227,7 +1853,7 @@ export default function HomeClient({
           color: #10241b;
           width: 100%;
           max-width: 100%;
-          overflow-x: hidden;
+          overflow-x: clip;
         }
 
         .market-shell {
@@ -1235,7 +1861,7 @@ export default function HomeClient({
           max-width: none;
           margin: 0;
           padding: 0 0 48px;
-          overflow-x: hidden;
+          overflow-x: clip;
         }
         /* ── VERIFIED VENDOR CARD REDESIGN (HOME) ── */
         .bs-vendor-card {
@@ -1551,6 +2177,8 @@ export default function HomeClient({
         }
 
         .market-header {
+          position: relative;
+          z-index: 60;
           background: #fff;
           border-bottom: 1px solid #e4ece6;
           border-left: 0;
@@ -1561,7 +2189,11 @@ export default function HomeClient({
           padding: 14px 24px 0;
           margin-bottom: 18px;
           max-width: 100%;
-          overflow-x: hidden;
+          overflow: visible;
+        }
+        .menu-tab-mega-active {
+          color: #0b6e4f !important;
+          box-shadow: inset 0 -2.5px 0 #16a34a;
         }
 
         .utility-bar {
@@ -1966,9 +2598,9 @@ export default function HomeClient({
         .hero-composition {
           display: grid;
           grid-template-columns: 250px minmax(0, 1fr) 190px;
-          grid-template-rows: auto 112px;
+          grid-template-rows: auto auto;
           column-gap: 16px;
-          row-gap: 14px;
+          row-gap: 16px;
           align-items: start;
           padding: 0 24px;
           margin-top: 0;
@@ -2613,81 +3245,687 @@ export default function HomeClient({
           grid-column: 2 / 4;
           grid-row: 2;
           grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 12px;
-        }
-
-        .quick-action-card {
-          border-radius: 16px;
-          padding: 15px 18px;
-          display: grid;
-          grid-template-columns: 44px minmax(0, 1fr) 16px;
           gap: 14px;
-          align-items: center;
-          min-height: 112px;
+        }
+
+        .quick-action-card.quick-action-visual {
+          border-radius: 16px;
+          padding: 0;
+          display: flex;
+          flex-direction: column;
+          min-height: 204px;
           min-width: 0;
-          border: 1px solid #e5ede7;
-          box-shadow: 0 10px 24px rgba(18, 46, 32, 0.055);
-          transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+          overflow: hidden;
+          background: #ffffff;
+          border: 1px solid #dce8df;
+          box-shadow: 0 10px 26px rgba(18, 46, 32, 0.07);
+          text-decoration: none;
+          color: inherit;
+          transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
         }
 
-        .quick-action-card:hover {
-          transform: translateY(-3px);
-          border-color: #cddfd2;
-          box-shadow: 0 16px 30px rgba(18, 46, 32, 0.09);
+        .quick-action-card.quick-action-visual:hover {
+          transform: translateY(-4px);
+          border-color: #86d3a0;
+          box-shadow: 0 18px 34px rgba(18, 46, 32, 0.13);
         }
 
-        .verification-card {
-          background: linear-gradient(180deg, #eef7ef, #fbfdfb);
-        }
-
-        .quick-action-tone-1 {
-          background: linear-gradient(145deg, #eaf5ff, #f7fbff);
-          border-color: #cfe5f7;
-        }
-
-        .quick-action-tone-2 {
-          background: linear-gradient(145deg, #fff8d9, #fffdf3);
-          border-color: #f0e2a9;
-        }
-
-        .quick-action-tone-3 {
-          background: linear-gradient(145deg, #edf9ef, #f9fdf9);
-          border-color: #cfe8d4;
-        }
-
-        .quick-action-tone-4 {
-          background: linear-gradient(145deg, #f5efff, #fcf9ff);
-          border-color: #dfd2f2;
-        }
-
-        .quick-action-icon {
-          width: 44px;
-          height: 44px;
-          border-radius: 999px;
-          background: #eff6f0;
-          color: #2c7340;
-          display: inline-flex;
+        .qa-media {
+          position: relative;
+          width: 100%;
+          height: 142px;
+          flex: 0 0 142px;
+          padding: 10px 14px 4px;
+          overflow: hidden;
+          background: #ffffff;
+          display: flex;
           align-items: center;
           justify-content: center;
         }
 
-        .quick-action-copy p {
-          font-size: 13px;
-          line-height: 1.4;
-          margin-top: 5px;
-          max-width: 220px;
+        .qa-media img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          display: block;
+          mix-blend-mode: multiply;
+          transition: transform 300ms ease;
+        }
+
+        .quick-action-card.quick-action-visual:hover .qa-media img {
+          transform: scale(1.07);
+        }
+
+        .qa-body {
+          flex: 1;
+          padding: 12px 14px 13px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          background: #ffffff;
+        }
+
+        .qa-arrow {
+          width: 30px;
+          height: 30px;
+          border-radius: 999px;
+          background: #edf8f1;
+          color: #157a3c;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          transition: background 180ms ease, color 180ms ease, transform 180ms ease;
+        }
+
+        .quick-action-card.quick-action-visual:hover .qa-arrow {
+          background: #16a34a;
+          color: #ffffff;
+          transform: translateX(2px);
         }
 
         .quick-action-copy h3 {
           font-size: 15px;
+          font-weight: 800;
+          color: #10241b;
           line-height: 1.2;
         }
 
-        .quick-action-card svg:last-child {
-          grid-column: auto;
-          justify-self: end;
-          color: #28483a;
-          margin-top: 0;
+        .quick-action-copy p {
+          font-size: 12px;
+          line-height: 1.38;
+          margin-top: 4px;
+          color: #4f675a;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+
+        /* ── PRIORITY LANDING PAGE SECTIONS ABOVE BLOGS ── */
+        .section-head-title-group {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        .section-badge-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: #ecfdf3;
+          border: 1px solid #bbf7d0;
+          color: #157a3c;
+          font-size: 11.5px;
+          font-weight: 700;
+        }
+
+        .section-badge-geo {
+          background: #eff6ff;
+          border-color: #bfdbfe;
+          color: #1d4ed8;
+        }
+
+        .single-line-shell {
+          position: relative;
+        }
+
+        .single-line-track {
+          display: flex;
+          gap: 14px;
+          overflow-x: auto;
+          scroll-snap-type: x mandatory;
+          padding: 4px 2px 10px;
+          scrollbar-width: none;
+          transition: opacity 180ms ease;
+        }
+
+        .single-line-track::-webkit-scrollbar {
+          display: none;
+        }
+
+        .single-line-track.is-fading {
+          opacity: 0.55;
+        }
+
+        .single-line-card {
+          flex: 0 0 248px;
+          width: 248px;
+          scroll-snap-align: start;
+        }
+
+        .strip-arrow {
+          position: absolute;
+          top: 42%;
+          transform: translateY(-50%);
+          z-index: 6;
+          width: 38px;
+          height: 38px;
+          border-radius: 999px;
+          border: 1px solid #d4e3d9;
+          background: rgba(255, 255, 255, 0.96);
+          color: #143625;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 8px 20px rgba(10, 42, 24, 0.14);
+          cursor: pointer;
+          transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+        }
+
+        .strip-arrow:hover {
+          background: #16a34a;
+          color: #ffffff;
+          border-color: #16a34a;
+        }
+
+        .strip-arrow-left {
+          left: -12px;
+        }
+
+        .strip-arrow-right {
+          right: -12px;
+        }
+
+        .home-card-category {
+          display: inline-block;
+          width: fit-content;
+          font-size: 10.5px;
+          font-weight: 700;
+          color: #15803d;
+          background: #f0fdf4;
+          border: 1px solid #dcfce7;
+          padding: 2px 7px;
+          border-radius: 5px;
+          margin-bottom: 4px;
+        }
+
+        .home-distance-badge {
+          position: absolute;
+          bottom: 8px;
+          left: 8px;
+          z-index: 3;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          background: rgba(11, 61, 36, 0.9);
+          color: #ffffff;
+          font-size: 10.5px;
+          font-weight: 700;
+          padding: 4px 8px;
+          border-radius: 999px;
+          backdrop-filter: blur(4px);
+        }
+
+        .near-you-loc-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 11.5px;
+          font-weight: 600;
+          color: #0b6e4f;
+          margin: 2px 0 0;
+        }
+
+        .two-line-featured-grid {
+          display: grid;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 14px;
+        }
+
+        .recommended-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 14px;
+        }
+
+        .near-you-head {
+          flex-wrap: wrap;
+        }
+
+        .near-you-controls {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+
+        .near-you-detect-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 7px 12px;
+          border-radius: 999px;
+          border: 1px solid #bbf7d0;
+          background: #ecfdf5;
+          color: #065f46;
+          font-size: 12.5px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: background 150ms ease, color 150ms ease;
+        }
+
+        .near-you-detect-btn:hover {
+          background: #16a34a;
+          color: #ffffff;
+          border-color: #16a34a;
+        }
+
+        .near-you-city-select {
+          height: 34px;
+          padding: 0 12px;
+          border-radius: 999px;
+          border: 1px solid #d1dfd6;
+          background: #ffffff;
+          color: #143625;
+          font-size: 12.5px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        .near-you-map-link {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 7px 12px;
+          border-radius: 999px;
+          background: #0b3d24;
+          color: #ffffff !important;
+          font-size: 12.5px !important;
+          font-weight: 700;
+          text-decoration: none;
+        }
+
+        .near-you-map-link:hover {
+          background: #15803d;
+        }
+
+        /* ── ADV SPACE BANNERS ── */
+        .home-adv-banner {
+          border-radius: 18px;
+          padding: 26px 32px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 24px;
+          overflow: hidden;
+          text-decoration: none;
+          position: relative;
+        }
+
+        .home-adv-banner-1 {
+          background: linear-gradient(125deg, #0b3d24 0%, #14633a 55%, #1d8a4e 100%);
+          color: #ffffff;
+          box-shadow: 0 14px 32px rgba(11, 61, 36, 0.16);
+        }
+
+        .home-adv-banner-2 {
+          background: linear-gradient(125deg, #102a43 0%, #0f4c5c 55%, #0b6e4f 100%);
+          color: #ffffff;
+          box-shadow: 0 14px 32px rgba(16, 42, 67, 0.16);
+        }
+
+        .home-adv-banner-live {
+          display: grid;
+          grid-template-columns: minmax(270px, 38%) minmax(0, 62%);
+          align-items: stretch;
+          gap: 24px;
+          padding: 20px 24px;
+          min-height: 248px;
+          background: linear-gradient(120deg, #0b3d24 0%, #135334 100%);
+          color: #ffffff;
+          border: 1px solid #1e7448;
+          box-shadow: 0 14px 32px rgba(11, 61, 36, 0.16);
+        }
+
+        .home-adv-banner-live-2 {
+          background: linear-gradient(120deg, #102a43 0%, #0b5d47 100%);
+          border-color: #1b6d5a;
+        }
+
+        .home-adv-banner-live .home-adv-copy {
+          justify-content: center;
+        }
+
+        .home-adv-meta-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        .home-adv-counter {
+          font-size: 11px;
+          font-weight: 700;
+          color: rgba(255, 255, 255, 0.72);
+        }
+
+        .home-adv-controls-row {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          flex-wrap: wrap;
+          margin-top: 6px;
+        }
+
+        .home-adv-nav {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+        }
+
+        .home-adv-nav-btn {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          border: 1px solid rgba(255, 255, 255, 0.3);
+          background: rgba(255, 255, 255, 0.12);
+          color: #ffffff;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          transition: background 150ms ease, transform 150ms ease;
+        }
+
+        .home-adv-nav-btn:hover {
+          background: rgba(255, 255, 255, 0.26);
+          transform: scale(1.05);
+        }
+
+        .home-adv-dots {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          margin-top: 6px;
+        }
+
+        .home-adv-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 999px;
+          border: 0;
+          padding: 0;
+          background: rgba(255, 255, 255, 0.35);
+          cursor: pointer;
+          transition: width 180ms ease, background 180ms ease;
+        }
+
+        .home-adv-dot.active {
+          width: 24px;
+          background: #4ade80;
+        }
+
+        .home-adv-media-big {
+          width: 100%;
+          min-height: 214px;
+          max-height: 260px;
+          border-radius: 16px;
+          overflow: hidden;
+          background: #ffffff;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 10px 14px;
+          box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+          text-decoration: none;
+        }
+
+        .home-adv-media-big img {
+          width: 100%;
+          height: 100%;
+          max-height: 240px;
+          object-fit: contain;
+          transition: transform 300ms ease;
+          animation: sgAdvFadeIn 280ms ease both;
+        }
+
+        .home-adv-media-big:hover img {
+          transform: scale(1.03);
+        }
+
+        @keyframes sgAdvFadeIn {
+          from { opacity: 0.35; transform: scale(0.985); }
+          to { opacity: 1; transform: scale(1); }
+        }
+
+        .home-adv-copy {
+          max-width: 680px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .home-adv-tag {
+          display: inline-block;
+          width: fit-content;
+          font-size: 10.5px;
+          font-weight: 800;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.16);
+          border: 1px solid rgba(255, 255, 255, 0.28);
+          color: #d1fae5;
+        }
+
+        .home-adv-copy h3 {
+          margin: 0;
+          font-size: clamp(19px, 2.2vw, 26px);
+          line-height: 1.2;
+          font-weight: 800;
+          color: #ffffff;
+        }
+
+        .home-adv-copy p {
+          margin: 0;
+          font-size: 14px;
+          line-height: 1.5;
+          color: rgba(255, 255, 255, 0.84);
+        }
+
+        .home-adv-actions {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+          flex-shrink: 0;
+        }
+
+        .home-adv-cta {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          padding: 12px 20px;
+          border-radius: 12px;
+          background: #ffffff;
+          color: #0b3d24;
+          font-size: 13.5px;
+          font-weight: 800;
+          text-decoration: none;
+          width: fit-content;
+          transition: transform 160ms ease, background 160ms ease;
+        }
+
+        .home-adv-cta:hover {
+          transform: translateY(-2px);
+          background: #ecfdf5;
+        }
+
+        .home-adv-secondary {
+          display: inline-flex;
+          align-items: center;
+          padding: 12px 18px;
+          border-radius: 12px;
+          border: 1px solid rgba(255, 255, 255, 0.35);
+          color: #ffffff;
+          font-size: 13.5px;
+          font-weight: 700;
+          text-decoration: none;
+        }
+
+        .home-adv-secondary:hover {
+          background: rgba(255, 255, 255, 0.12);
+        }
+
+        .home-adv-media {
+          width: 220px;
+          height: 130px;
+          border-radius: 14px;
+          overflow: hidden;
+          background: rgba(255, 255, 255, 0.96);
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 8px;
+        }
+
+        .home-adv-media img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+        }
+
+        /* ── VERIFIED SUPPLIERS DYNAMIC LOGO MARQUEE ── */
+        .verified-logos-marquee {
+          overflow: hidden;
+          padding: 10px 0 14px;
+          mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+          -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+        }
+
+        .verified-logos-track {
+          display: flex;
+          align-items: stretch;
+          gap: 14px;
+          width: max-content;
+          animation: sgVerifiedLogosScroll 36s linear infinite;
+        }
+
+        .verified-logos-marquee:hover .verified-logos-track {
+          animation-play-state: paused;
+        }
+
+        @keyframes sgVerifiedLogosScroll {
+          0% { transform: translateX(0); }
+          100% { transform: translateX(-50%); }
+        }
+
+        .verified-logo-tile {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          min-width: 228px;
+          max-width: 260px;
+          padding: 12px 16px;
+          border-radius: 14px;
+          background: #ffffff;
+          border: 1px solid #dce9e0;
+          box-shadow: 0 6px 18px rgba(14, 52, 30, 0.05);
+          text-decoration: none;
+          color: #10241b;
+          transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+        }
+
+        .verified-logo-tile:hover {
+          transform: translateY(-3px);
+          border-color: #16a34a;
+          box-shadow: 0 12px 24px rgba(22, 163, 74, 0.12);
+        }
+
+        .verified-logo-avatar {
+          width: 50px;
+          height: 50px;
+          border-radius: 11px;
+          background: #f0fdf4;
+          border: 1px solid #bbf7d0;
+          color: #15803d;
+          font-size: 16px;
+          font-weight: 800;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          overflow: hidden;
+        }
+
+        .verified-logo-avatar img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+
+        .verified-logo-meta {
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+        }
+
+        .verified-logo-meta strong {
+          font-size: 13.5px;
+          font-weight: 800;
+          color: #10241b;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .verified-logo-meta span {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 11.5px;
+          font-weight: 600;
+          color: #15803d;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        @media (max-width: 1180px) {
+          .two-line-featured-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+          .recommended-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+
+        @media (max-width: 820px) {
+          .quick-action-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          .two-line-featured-grid,
+          .recommended-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          .home-adv-banner,
+          .home-adv-banner-live {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            padding: 18px;
+          }
+          .home-adv-media-big {
+            min-height: 180px;
+            max-height: 220px;
+          }
+          .strip-arrow {
+            display: none;
+          }
+        }
+
+        @media (max-width: 520px) {
+          .quick-action-grid {
+            grid-template-columns: 1fr;
+          }
         }
 
         .section-block {

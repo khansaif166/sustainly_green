@@ -152,6 +152,37 @@ function categoryIcon(category: { id: string; name: string }, index: number) {
   return sidebarCategories[index % sidebarCategories.length]?.icon || "sun";
 }
 
+function mapProductToCard(
+  product: Awaited<ReturnType<typeof fetchApprovedProducts>>[number],
+  index: number,
+  vendorMap: Map<string, { city?: string; state?: string }>,
+): ProductCard {
+  const amount = product.price;
+  const currency = product.currency;
+  const price =
+    amount !== undefined && hasPublicPrice(amount, product.priceType)
+      ? (currency === "INR"
+          ? `₹${amount.toLocaleString("en-IN")}`
+          : `${currency} ${amount.toLocaleString()}`) +
+        priceUnitSuffix(product.priceUnit)
+      : isPriceOnRequest(product.priceType)
+        ? ""
+        : "Price on request";
+  const vendorMeta = vendorMap.get(product.vendorId);
+  return {
+    id: product.id,
+    title: product.title || `Product ${index + 1}`,
+    price,
+    minimumOrder: product.moq && product.moq > 0 ? String(product.moq) : undefined,
+    vendor: product.vendorName,
+    image: product.images[0] || undefined,
+    ecoVerified: product.ecoVerified,
+    categoryName: product.categoryName,
+    vendorCity: vendorMeta?.city,
+    vendorState: vendorMeta?.state,
+  };
+}
+
 const getHomepageData = cache(async () => {
   let initialCategories: CategoryItem[] = sidebarCategories;
   try {
@@ -168,42 +199,15 @@ const getHomepageData = cache(async () => {
     }
   } catch {}
 
-  let initialBestSellers: ProductCard[] = staticProducts;
-  let initialFeaturedProducts: ProductCard[] = staticFeaturedProducts;
-  try {
-    const products = await fetchApprovedProducts({
-      listingType: "Product",
-      limit: 6,
-    });
-
-    if (products.length > 0) {
-      const cards = products.map((product, index) => {
-        const amount = product.price;
-        const currency = product.currency;
-        const price = amount !== undefined && hasPublicPrice(amount, product.priceType)
-          ? (currency === "INR" ? `₹${amount.toLocaleString("en-IN")}` : `${currency} ${amount.toLocaleString()}`) + priceUnitSuffix(product.priceUnit)
-          : isPriceOnRequest(product.priceType) ? "" : "Price on request";
-        return {
-          id: product.id,
-          title: product.title || `Product ${index + 1}`,
-          price,
-          minimumOrder: product.moq && product.moq > 0 ? String(product.moq) : undefined,
-          vendor: product.vendorName,
-          image: product.images[0] || undefined,
-          ecoVerified: product.ecoVerified,
-        };
-      });
-
-      initialBestSellers = cards.slice(0, 4);
-      initialFeaturedProducts = cards.slice(0, 6);
-    }
-  } catch {}
-
   let initialFeaturedSuppliers: SupplierCard[] = staticSuppliers;
+  const vendorGeoMap = new Map<string, { city?: string; state?: string }>();
   try {
     const vendors = await fetchApprovedVendors(1000);
 
     if (vendors.length > 0) {
+      for (const v of vendors) {
+        vendorGeoMap.set(v.id, { city: v.city, state: v.state });
+      }
       initialFeaturedSuppliers = vendors.map((vendor, index) => {
         const companyName = vendor.companyName || `Supplier ${index + 1}`;
         return {
@@ -227,6 +231,46 @@ const getHomepageData = cache(async () => {
     }
   } catch {}
 
+  let initialNewProducts: ProductCard[] = staticProducts;
+  let initialFeaturedProducts: ProductCard[] = [
+    ...staticFeaturedProducts,
+    ...staticProducts,
+  ].slice(0, 10);
+  let initialNearYouProducts: ProductCard[] = staticFeaturedProducts.slice(0, 6);
+  let initialRecommendedProducts: ProductCard[] = staticFeaturedProducts.slice(0, 6);
+  try {
+    const [latestProducts, flaggedFeatured] = await Promise.all([
+      fetchApprovedProducts({ listingType: "Product", limit: 36 }),
+      fetchApprovedProducts({ listingType: "Product", featured: true, limit: 12 }).catch(() => []),
+    ]);
+
+    if (latestProducts.length > 0) {
+      const latestCards = latestProducts.map((p, i) => mapProductToCard(p, i, vendorGeoMap));
+      const featuredCardsRaw = flaggedFeatured.map((p, i) => mapProductToCard(p, i, vendorGeoMap));
+
+      // 1) New Products (1 line — newest products)
+      initialNewProducts = latestCards.slice(0, 8);
+
+      // 2) Featured Products (2 lines — up to 10 cards: flagged featured first, padded with latest)
+      const featuredIds = new Set(featuredCardsRaw.map((p) => p.id));
+      const paddedFeatured = [
+        ...featuredCardsRaw,
+        ...latestCards.filter((p) => !featuredIds.has(p.id)),
+      ];
+      initialFeaturedProducts = paddedFeatured.slice(0, 10);
+
+      // 3) Near You Products (initial fallback before client detects/selects location)
+      const withLocation = latestCards.filter((p) => p.vendorCity || p.vendorState);
+      initialNearYouProducts = (withLocation.length >= 4 ? withLocation : latestCards).slice(0, 8);
+
+      // 4) Recommended Products (eco-verified first, then diverse remaining listings)
+      const ecoFirst = latestCards.filter((p) => p.ecoVerified);
+      const ecoIds = new Set(ecoFirst.map((p) => p.id));
+      const remaining = latestCards.filter((p) => !ecoIds.has(p.id));
+      initialRecommendedProducts = [...ecoFirst, ...remaining].slice(0, 8);
+    }
+  } catch {}
+
   let initialLatestBlogs: BlogCard[] = [];
   try {
     const blogs = await fetchPublishedBlogs({ limit: 3 });
@@ -246,8 +290,10 @@ const getHomepageData = cache(async () => {
 
   return {
     initialCategories,
-    initialBestSellers,
+    initialNewProducts,
     initialFeaturedProducts,
+    initialNearYouProducts,
+    initialRecommendedProducts,
     initialFeaturedSuppliers,
     initialLatestBlogs,
   };
@@ -256,8 +302,10 @@ const getHomepageData = cache(async () => {
 export default async function HomePage() {
   const {
     initialCategories,
-    initialBestSellers,
+    initialNewProducts,
     initialFeaturedProducts,
+    initialNearYouProducts,
+    initialRecommendedProducts,
     initialFeaturedSuppliers,
     initialLatestBlogs,
   } = await getHomepageData();
@@ -265,8 +313,10 @@ export default async function HomePage() {
   return (
     <HomeClient
       initialCategories={initialCategories}
-      initialBestSellers={initialBestSellers}
+      initialBestSellers={initialNewProducts}
       initialFeaturedProducts={initialFeaturedProducts}
+      initialNearYouProducts={initialNearYouProducts}
+      initialRecommendedProducts={initialRecommendedProducts}
       initialFeaturedSuppliers={initialFeaturedSuppliers}
       initialLatestBlogs={initialLatestBlogs}
     />
