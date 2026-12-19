@@ -5,8 +5,9 @@ import PricingClient from "./PricingClient";
 
 export const revalidate = 60;
 
-const title = "Pricing";
-const description = `Explore ${SITE_NAME} plans for suppliers and buyers — from a free Community listing to Verified, Growth, and Impact Partner tiers with SEO visibility, RFQs, and ESG support.`;
+const title = "Pricing | Business Discovery & Sustainable Marketplace Plans";
+const description =
+  "Explore affordable Sustainly Green membership plans for business discovery, unlimited product listings, B2B enquiries, supplier visibility, advertising and sustainability verification.";
 const canonical = `${getSiteUrl()}/pricing`;
 
 export const metadata: Metadata = {
@@ -15,18 +16,52 @@ export const metadata: Metadata = {
   alternates: { canonical },
   openGraph: {
     type: "website",
-    title,
-    description,
+    title: `${SITE_NAME} ${title}`,
+    description:
+      "Unlimited standard product listings, zero transaction commission, B2B buyer enquiries, local discovery and transparent pricing in INR.",
     url: canonical,
+    siteName: SITE_NAME,
   },
   twitter: {
     card: "summary_large_image",
-    title,
+    title: `${SITE_NAME} ${title}`,
     description,
   },
 };
 
 export default async function PricingPage() {
   const { config } = await fetchPricingConfig();
-  return <PricingClient initialConfig={config} />;
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: SITE_NAME,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    url: canonical,
+    description:
+      "Business Discovery, Sustainable Sourcing and Digital Growth Platform in India.",
+    offers: config.plans.map((p) => {
+      const numeric = p.annualPrice.replace(/[^0-9]/g, "");
+      return {
+        "@type": "Offer",
+        name: `${p.name} Plan`,
+        price: numeric || "0",
+        priceCurrency: "INR",
+        description: p.audience,
+      };
+    }),
+  };
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
+      <PricingClient initialConfig={config} />
+    </>
+  );
 }
